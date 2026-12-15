@@ -3,8 +3,10 @@
 // falling star gives two beams at once for a while.
 //
 // First made for BizPlug's activities kit (msg2ai/bizplug-plugins, activities/comet-watch, MIT) and moved here
-// unchanged in play. The HUD shows the lives and the wave (state.lives, state.level).
+// unchanged in play. The HUD shows the lives and the wave (state.lives, state.level). Since 1.1 it uses the kit's
+// effects and sounds (kit.fx, kit.sfx): a full example of both.
 function game(ctx) {
+  var kit = ctx.kit;
   var W = 240;
   var H = 300;
   var GROUND = 272;
@@ -43,7 +45,7 @@ function game(ctx) {
     s.ready = 70;
   }
   function start(rand) {
-    var s = { score: 0, over: false, lives: 3, wave: 1, x: W / 2, beams: [], embers: [], bits: [], stars: [], power: 0, cool: 0, hurt: 0, t: 0, sky: [] };
+    var s = { score: 0, over: false, lives: 3, wave: 1, x: W / 2, beams: [], embers: [], stars: [], power: 0, cool: 0, hurt: 0, t: 0, sky: [] };
     for (var i = 0; i < 28; i++) s.sky.push([Math.floor(rand() * W), Math.floor(rand() * (GROUND - 40)), rand() < 0.2 ? 1.2 : 0.7]);
     wave(s, rand);
     s.status = status(s);
@@ -61,13 +63,7 @@ function game(ctx) {
     if (s.hurt > 0) s.hurt--;
     if (s.power > 0) s.power--;
     if (s.cool > 0) s.cool--;
-    s.bits = s.bits.filter(function (b) {
-      b.x += b.vx;
-      b.y += b.vy;
-      b.vy += 0.05;
-      b.t--;
-      return b.t > 0;
-    });
+    kit.fx.step(s);
     if (s.ready > 0) {
       s.ready--;
       s.status = status(s);
@@ -80,6 +76,7 @@ function game(ctx) {
       if (s.power) s.beams.push({ x: s.x - 5, y: GROUND - 22 }, { x: s.x + 5, y: GROUND - 22 });
       else s.beams.push({ x: s.x, y: GROUND - 22 });
       s.cool = 14;
+      kit.sfx(s, "shoot", { pitch: s.power ? 1.3 : 1 });
     }
     s.beams = s.beams.filter(function (b) {
       b.y -= 5;
@@ -110,7 +107,9 @@ function game(ctx) {
         if (Math.abs(b.x - p.x) < 10 && Math.abs(b.y - p.y) < 10) {
           var k = alive[j];
           s.score += KINDS[k.kind].pts;
-          for (var n = 0; n < 6; n++) s.bits.push({ x: p.x, y: p.y, vx: (rand() - 0.5) * 2.4, vy: (rand() - 0.8) * 2, t: 24, c: KINDS[k.kind].edge });
+          kit.fx.burst(s, p.x, p.y, { colours: [KINDS[k.kind].fill, KINDS[k.kind].edge], count: 10, speed: 1.6, gravity: 0.05, seconds: 0.5 });
+          kit.fx.pop(s, p.x, p.y, "+" + KINDS[k.kind].pts, { colour: light ? "#33415c" : "#fff6b0", size: 9, seconds: 0.6, rise: 14 });
+          kit.sfx(s, "blip", { pitch: 0.8 + KINDS[k.kind].pts / 60 });
           alive.splice(j, 1);
           s.beams.splice(i, 1);
           if (rand() < 0.06) s.stars.push({ x: p.x, y: p.y });
@@ -142,6 +141,9 @@ function game(ctx) {
       if (st.y > GROUND - 24 && st.y < GROUND && Math.abs(st.x - s.x) < 12) {
         s.power = 480;
         s.score += 50;
+        kit.fx.pop(s, st.x, GROUND - 34, "Two beams!", { colour: light ? "#8a5a00" : "#ffe066", size: 11, seconds: 1.1 });
+        kit.fx.burst(s, st.x, GROUND - 18, { colour: "#ffe066", count: 16, speed: 2 });
+        kit.sfx(s, "power");
         return false;
       }
       return st.y < GROUND;
@@ -150,7 +152,10 @@ function game(ctx) {
       s.lives--;
       s.hurt = 90;
       s.embers = [];
-      for (var m = 0; m < 10; m++) s.bits.push({ x: s.x, y: GROUND - 14, vx: (rand() - 0.5) * 3, vy: -rand() * 2.5, t: 30, c: "#ffd27a" });
+      kit.fx.burst(s, s.x, GROUND - 14, { colours: ["#ffd27a", "#ff9a4a"], count: 18, speed: 2.4, gravity: 0.08, angle: -Math.PI / 2, spread: Math.PI });
+      kit.fx.shake(s, 6, 0.35);
+      kit.fx.flash(s, "#ff6b3d", 0.3);
+      kit.sfx(s, "hit");
       if (s.lives <= 0) s.over = true;
     }
     // The field reached the hill.
@@ -161,10 +166,13 @@ function game(ctx) {
     if (!alive.length && !s.over) {
       s.wave++;
       s.score += 100 * s.wave;
+      kit.fx.pop(s, W / 2, 175, "+" + 100 * s.wave, { colour: light ? "#8a5a00" : "#ffe066", size: 13, seconds: 1.1 });
+      kit.sfx(s, "coin");
       s.beams = [];
       s.embers = [];
       wave(s, rand);
     }
+    if (s.over) kit.sfx(s, "lose");
     s.status = status(s);
     return s;
   }
@@ -203,9 +211,6 @@ function game(ctx) {
     s.stars.forEach(function (st) {
       out.push(["poly", "#ffe066", st.x, st.y - 6, st.x + 2, st.y - 2, st.x + 6, st.y, st.x + 2, st.y + 2, st.x, st.y + 6, st.x - 2, st.y + 2, st.x - 6, st.y, st.x - 2, st.y - 2]);
     });
-    s.bits.forEach(function (b) {
-      out.push(["rect", b.x - 1, b.y - 1, 2, 2, b.c]);
-    });
     // The hill, the town lights, and the observatory with its telescope.
     out.push(["poly", HILL, 0, GROUND, 60, GROUND - 6, 120, GROUND - 2, 180, GROUND - 7, W, GROUND, W, H, 0, H]);
     for (var t = 0; t < 9; t++) {
@@ -220,7 +225,7 @@ function game(ctx) {
       out.push(["line", s.x, GROUND - 14, s.x, GROUND - 24, s.power ? "#ffe066" : "#8a96b0", 4]);
     }
     if (s.ready > 0) out.push(["text", W / 2, 150, "Wave " + s.wave, "#ffe066", 14]);
-    return out;
+    return kit.fx.draw(s, out);
   }
   return {
     width: W,
