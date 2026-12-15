@@ -70,7 +70,42 @@ hex colours.
 `ctx.kit` (framework/kit.js) has pure helpers: `clamp`, `lerp`, `dist`, `overlap(a, b)` and `circleBox(cx, cy, r, box)`
 for collisions, `grid(w, h, fill)`, `int(rand, lo, hi)`, `pick(rand, list)`, `shuffle(rand, list)`, `steps(seconds)`,
 countdowns (`timer(s, key, seconds)`, `tick(s, key)`, `secondsLeft(s, key)`), and `shape.*` builders including
-`shape.bar` (a progress bar on the board) and `shape.banner` (a message panel), and `d3`, the 3D renderer (below).
+`shape.bar` (a progress bar on the board) and `shape.banner` (a message panel), `fx` and `sfx`, effects and sounds
+(below), and `d3`, the 3D renderer (below). `kit.version` is 2.1.
+
+## Effects and sounds
+
+Both are kept in the state (`s.effects`, which the kit makes and looks after), so a game stays a pure function. Three
+calls switch them on:
+
+```js
+function step(s, input, rand) {
+  kit.fx.step(s);                                   // once, at the start of every step: ages the effects
+  if (caught) {
+    kit.fx.pop(s, x, y, "+100", { colour: "#ffe066" });
+    kit.fx.burst(s, x, y, { colour: "#ffe066", count: 12 });
+    kit.sfx(s, "coin");
+  }
+  return s;
+}
+function draw(s) {
+  return kit.fx.draw(s, shapes);                    // the frame, with the effects on top
+}
+```
+
+| Call | What it does |
+| --- | --- |
+| `fx.pop(s, x, y, text, { colour, size, seconds, rise })` | Text that rises and fades (24 characters) |
+| `fx.burst(s, x, y, { colour or colours, count, speed, size, gravity, seconds, angle, spread })` | Particles that fly out: all round, or within `spread` radians of `angle` (up is `-Math.PI / 2`). At most 40 |
+| `fx.shake(s, strength, seconds)` | The whole board shakes, `strength` pixels at first (at most 12). The runtime skips it for players who ask for less motion |
+| `fx.flash(s, colour, seconds)` | A faint colour over the board that fades out |
+| `sfx(s, name, { pitch })` | A sound: `blip`, `coin`, `hit`, `power`, `jump`, `shoot`, `boom`, `win`, `lose` or `tick` (`kit.sounds`). `pitch` is 0.5 to 2; at most 4 sounds a step |
+
+- Use hex colours for effects: they fade out. A theme colour (`a1`) works too, but stays solid until it ends.
+- At most 48 effects run at once; the oldest make way. Particles count towards the 4,000 shapes of a frame.
+- The runtime makes the sounds itself, so there are no audio files. Nothing plays before the player starts the game,
+  and the sound button next to Pause turns it off. Never rely on sound alone to tell the player something.
+- Full examples: [Comet Watch](../games/comet-watch/) and the arcade template.
 
 ## 3D games
 

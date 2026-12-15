@@ -18,6 +18,7 @@ function game(ctx) {
     return s;
   }
   function step(s, input, rand) {
+    kit.fx.step(s); // ages the effects: once, at the start of every step
     // Move the basket.
     if (input.left) s.x -= 3;
     if (input.right) s.x += 3;
@@ -34,7 +35,15 @@ function game(ctx) {
         if (d.good) {
           s.score += 10 * s.level;
           s.caught++;
-        } else s.lives--;
+          kit.fx.pop(s, d.x, H - 34, "+" + 10 * s.level, { colour: GOOD });
+          kit.fx.burst(s, d.x, H - 26, { colour: GOOD, count: 8 });
+          kit.sfx(s, "coin");
+        } else {
+          s.lives--;
+          kit.fx.shake(s, 5);
+          kit.fx.flash(s, BAD);
+          kit.sfx(s, "hit");
+        }
         return false;
       }
       return d.y < H + 10;
@@ -47,7 +56,11 @@ function game(ctx) {
       s.over = true;
       s.won = true;
     }
-    if (s.lives <= 0) s.over = true;
+    if (s.lives <= 0) {
+      s.over = true;
+      s.won = false;
+    }
+    if (s.over) kit.sfx(s, s.won ? "win" : "lose");
     s.time = kit.secondsLeft(s, "clock");
     return s;
   }
@@ -57,7 +70,7 @@ function game(ctx) {
       out.push(kit.shape.circle(d.x, d.y, 6, d.good ? GOOD : BAD));
     });
     out.push(kit.shape.rect(s.x - 20, H - 26, 40, 12, "a1", 4));
-    return out;
+    return kit.fx.draw(s, out); // the effects go on top
   }
   return {
     width: W,

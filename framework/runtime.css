@@ -90,6 +90,10 @@
   height: 16px;
   fill: currentColor;
 }
+/* Icons drawn as lines (back, sound, restart) stay lines. */
+.g-icon svg[fill="none"] {
+  fill: none;
+}
 .g-icon:hover {
   background: var(--card2);
 }
