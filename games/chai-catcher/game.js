@@ -35,7 +35,7 @@ function game(ctx) {
   function spawn(s, rand) {
     var r = rand();
     var t = "cup";
-    var chiliCut = Math.max(0.55, 0.72 - s.level * 0.025);
+    var chiliCut = Math.max(0.68, 0.80 - s.level * 0.02);
     if (r > 0.97) t = "kettle";
     else if (r > 0.92) {
       var pups = ["shield", "big", "magnet", "slow"];
@@ -48,7 +48,7 @@ function game(ctx) {
       x: kit.int(rand, 14, W - 14),
       y: -10,
       t: t,
-      v: (1.3 + s.level * 0.25 + rand() * 0.5),
+      v: (0.95 + s.level * 0.16 + rand() * 0.35),
     });
   }
 
@@ -64,9 +64,9 @@ function game(ctx) {
   }
 
   function step(s, input, rand) {
-    var tw = s.big > 0 ? 72 : 44;
-    if (input.left) s.x -= 4;
-    if (input.right) s.x += 4;
+    var tw = s.big > 0 ? 84 : 54;
+    if (input.left) s.x -= 5;
+    if (input.right) s.x += 5;
     s.x = kit.clamp(s.x, tw / 2, W - tw / 2);
 
     if (s.shield > 0) s.shield--;
@@ -76,7 +76,7 @@ function game(ctx) {
 
     var fever = s.streak >= 15;
     if (--s.wait <= 0) {
-      s.wait = Math.max(12, kit.int(rand, 18, 34) - s.level * 2);
+      s.wait = Math.max(18, kit.int(rand, 24, 42) - s.level * 2);
       spawn(s, rand);
     }
 
@@ -164,7 +164,7 @@ function game(ctx) {
       }
     });
 
-    var tw = s.big > 0 ? 72 : 44;
+    var tw = s.big > 0 ? 84 : 54;
     if (s.shield > 0) {
       out.push(kit.shape.rect(s.x - tw / 2 - 4, H - 32, tw + 8, 18, "#4dabf7", 6));
     }
