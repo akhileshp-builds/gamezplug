@@ -1,8 +1,13 @@
-# Canyon Glide
+# Canyon Glide 2.0
 
-A 3D flight through a desert canyon at dusk: thread the golden hoops and dodge the rock pillars.
+Fly through at least 30 of 45 gates and survive all three sectors. Steer with arrows, WASD or the touch pad. The white dot projects your current position onto the nearest gate. Aim for its center. Steer around tall red-marked spires or climb above short ones.
 
-- Play: `npm run dev`, then http://localhost:8787/play/canyon-glide
-- Built with the framework's 3D kit (`ctx.kit.d3`): the scene is drawn as shaded polygons, so it plays in ChatGPT,
-  Claude and the browser like any other game.
-- Cover art: rendered from the game's own scene with `kit.d3`, MIT.
+Hold Space or Focus to slow the course while keeping full steering speed. A normal pass restores 10% of the meter and a centered pass restores 24%. Press P or Escape to pause.
+
+Gold rings earn 100 points. Every fifth gate also offers a smaller cyan ring worth 300. A streak multiplies the base award up to 5×. Centered passes add 75 points after the multiplier. Misses and impacts break the streak. Finish with 30 or more rings to earn another 500 points per life left.
+
+## Run locally
+
+From the GamezPlug root, run `npm run dev` and visit http://localhost:8787/play/canyon-glide. Validate with `npm run check -- games/canyon-glide`.
+
+The game uses a perspective projection and native GamezPlug shapes. No external assets or runtime dependencies are needed beyond the existing framework. The cover is rendered from the game. MIT license.
