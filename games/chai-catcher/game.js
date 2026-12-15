@@ -35,7 +35,7 @@ function game(ctx) {
   function spawn(s, rand) {
     var r = rand();
     var t = "cup";
-    var chiliCut = Math.max(0.55, 0.72 - s.level * 0.025);
+    var chiliCut = Math.max(0.68, 0.80 - s.level * 0.02);
     if (r > 0.97) t = "kettle";
     else if (r > 0.92) {
       var pups = ["shield", "big", "magnet", "slow"];
@@ -48,7 +48,7 @@ function game(ctx) {
       x: kit.int(rand, 14, W - 14),
       y: -10,
       t: t,
-      v: (1.3 + s.level * 0.25 + rand() * 0.5),
+      v: (0.95 + s.level * 0.16 + rand() * 0.35),
     });
   }
 
@@ -64,9 +64,9 @@ function game(ctx) {
   }
 
   function step(s, input, rand) {
-    var tw = s.big > 0 ? 72 : 44;
-    if (input.left) s.x -= 4;
-    if (input.right) s.x += 4;
+    var tw = s.big > 0 ? 84 : 54;
+    if (input.left) s.x -= 5;
+    if (input.right) s.x += 5;
     s.x = kit.clamp(s.x, tw / 2, W - tw / 2);
 
     if (s.shield > 0) s.shield--;
@@ -76,7 +76,7 @@ function game(ctx) {
 
     var fever = s.streak >= 15;
     if (--s.wait <= 0) {
-      s.wait = Math.max(12, kit.int(rand, 18, 34) - s.level * 2);
+      s.wait = Math.max(18, kit.int(rand, 24, 42) - s.level * 2);
       spawn(s, rand);
     }
 
@@ -148,23 +148,41 @@ function game(ctx) {
 
     s.drops.forEach(function (d) {
       if (d.t === "cup") {
-        out.push(kit.shape.circle(d.x, d.y, 7, "#c97b36"));
-        out.push(kit.shape.circle(d.x, d.y - 2, 4, "#f3d9b1"));
+        // Chai cup: handle, body, cream top, steam
+        out.push(kit.shape.circle(d.x + 7, d.y, 4, "#b5651d"));
+        out.push(kit.shape.rect(d.x - 6, d.y - 5, 13, 12, "#c97b36", 3));
+        out.push(kit.shape.rect(d.x - 5, d.y - 5, 11, 3, "#f3d9b1", 1));
+        out.push(kit.shape.circle(d.x - 2, d.y - 9, 2, "#ffffff"));
+        out.push(kit.shape.circle(d.x + 2, d.y - 11, 2, "#ffffff"));
       } else if (d.t === "bis") {
-        out.push(kit.shape.rect(d.x - 6, d.y - 5, 12, 10, "#e8a838", 3));
+        // Biscuit with chocolate/bake dots
+        out.push(kit.shape.rect(d.x - 7, d.y - 5, 14, 10, "#e8a838", 3));
+        out.push(kit.shape.circle(d.x - 3, d.y - 1, 1.5, "#8c5319"));
+        out.push(kit.shape.circle(d.x + 3, d.y + 1, 1.5, "#8c5319"));
       } else if (d.t === "samosa") {
-        out.push(kit.shape.circle(d.x, d.y, 7, "#d48c28"));
+        // Samosa triangle built from stacked rects
+        out.push(kit.shape.rect(d.x - 2, d.y - 7, 4, 4, "#d48c28", 1));
+        out.push(kit.shape.rect(d.x - 5, d.y - 3, 10, 4, "#d48c28", 1));
+        out.push(kit.shape.rect(d.x - 8, d.y + 1, 16, 5, "#b87318", 2));
       } else if (d.t === "kettle") {
-        out.push(kit.shape.circle(d.x, d.y, 8, "#ffd43b"));
+        // Golden kettle: handle, spout, body, lid
+        out.push(kit.shape.rect(d.x - 9, d.y - 4, 5, 3, "#e6a800", 1));
+        out.push(kit.shape.circle(d.x, d.y, 7, "#ffd43b"));
+        out.push(kit.shape.rect(d.x + 5, d.y - 5, 4, 7, "#ffd43b", 2));
+        out.push(kit.shape.rect(d.x - 3, d.y - 9, 6, 3, "#fff3bf", 1));
       } else if (d.t === "chili") {
-        out.push(kit.shape.circle(d.x, d.y, 7, "#e03131"));
+        // Red chilli with green stem
+        out.push(kit.shape.rect(d.x - 2, d.y - 9, 4, 4, "#2b8a3e", 1));
+        out.push(kit.shape.rect(d.x - 4, d.y - 5, 8, 8, "#e03131", 3));
+        out.push(kit.shape.rect(d.x - 2, d.y + 2, 5, 6, "#c92a2a", 2));
       } else {
         var col = d.t === "shield" ? "#4dabf7" : d.t === "big" ? "#74c0fc" : d.t === "magnet" ? "#b197fc" : "#63e6be";
-        out.push(kit.shape.circle(d.x, d.y, 7, col));
+        out.push(kit.shape.circle(d.x, d.y, 8, col));
+        out.push(kit.shape.circle(d.x, d.y, 4, "#ffffff"));
       }
     });
 
-    var tw = s.big > 0 ? 72 : 44;
+    var tw = s.big > 0 ? 84 : 54;
     if (s.shield > 0) {
       out.push(kit.shape.rect(s.x - tw / 2 - 4, H - 32, tw + 8, 18, "#4dabf7", 6));
     }
