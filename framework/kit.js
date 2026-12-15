@@ -407,8 +407,151 @@
     maxFaces: D3_MAX_FACES,
   });
 
+  // ---- Effects and sound: kept in the state, so a game stays pure ----
+  //
+  // kit.fx.pop / burst / flash / shake add an effect to state.effects; kit.fx.step(s) ages them (call it once in
+  // every step); kit.fx.draw(s, shapes) adds them on top of a frame. A particle's path is worked out from where and
+  // when it started, so nothing moves between steps but a counter. kit.sfx(s, "coin") asks the runtime for a sound:
+  // the runtime plays each one once, made in the browser (no files), and only after the player has pressed Play.
+
+  var FX_MAX = 48;
+  var FX_BURST_MAX = 40;
+  var SOUNDS = ["blip", "coin", "hit", "power", "jump", "shoot", "boom", "win", "lose", "tick"];
+
+  function fxOf(s) {
+    if (!s.effects || typeof s.effects !== "object") s.effects = { t: 0, n: 0, items: [], shake: null, flash: null, sounds: [] };
+    return s.effects;
+  }
+  /** A number from 0 to 1 from a whole number: a particle's own randomness, the same on every replay. */
+  function hash(n) {
+    var f = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return f - Math.floor(f);
+  }
+  /** A hex colour at an opacity from 0 to 1; a theme colour stays as it is. */
+  function fade(c, a) {
+    c = String(c);
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+    if (!m) return c;
+    var h6 = m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1];
+    var v = Math.round(clamp(a, 0, 1) * 255);
+    return "#" + h6 + (v < 16 ? "0" : "") + v.toString(16);
+  }
+  function seconds(v, dflt, most) {
+    var n = Number(v);
+    return steps(clamp(isFinite(n) && n > 0 ? n : dflt, 0.05, most));
+  }
+  function addFx(s, item) {
+    var e = fxOf(s);
+    item.at = e.t;
+    item.id = ++e.n;
+    e.items.push(item);
+    if (e.items.length > FX_MAX) e.items.splice(0, e.items.length - FX_MAX);
+    return s;
+  }
+
+  var fx = {
+    /** Ages the effects by one step. Call it once at the start of step(state, input). */
+    step: function (s) {
+      var e = fxOf(s);
+      e.t++;
+      e.items = e.items.filter(function (it) {
+        return e.t - it.at < it.life;
+      });
+      if (e.shake && e.t - e.shake.at >= e.shake.life) e.shake = null;
+      if (e.flash && e.t - e.flash.at >= e.flash.life) e.flash = null;
+      return s;
+    },
+    /** Text that rises from x, y and fades: "+100", "Perfect". Options: colour, size, seconds, rise (pixels). */
+    pop: function (s, x, y, text, o) {
+      o = o || {};
+      return addFx(s, { k: "pop", x: Number(x) || 0, y: Number(y) || 0, text: String(text).slice(0, 24), c: o.colour || "fg", size: clamp(Number(o.size) || 12, 6, 40), rise: clamp(Number(o.rise) || 22, 0, 120), life: seconds(o.seconds, 0.8, 3) });
+    },
+    /**
+     * Particles that fly out from x, y. Options: colour (or colours, a list), count (at most 40), speed (pixels a
+     * step), size, gravity (pixels a step, per step), seconds, spread (radians; a full circle by default) and angle
+     * (the middle of the spread, 0 is right, -PI/2 is up).
+     */
+    burst: function (s, x, y, o) {
+      o = o || {};
+      var cols = Array.isArray(o.colours) && o.colours.length ? o.colours.slice(0, 6) : [o.colour || "a1"];
+      return addFx(s, {
+        k: "burst",
+        x: Number(x) || 0,
+        y: Number(y) || 0,
+        cols: cols,
+        count: clamp(Math.round(Number(o.count) || 12), 1, FX_BURST_MAX),
+        speed: clamp(Number(o.speed) || 2, 0.1, 12),
+        size: clamp(Number(o.size) || 2.2, 0.5, 10),
+        g: clamp(Number(o.gravity) || 0, -1, 1),
+        spread: clamp(o.spread === undefined ? Math.PI * 2 : Number(o.spread) || 0, 0, Math.PI * 2),
+        angle: Number(o.angle) || 0,
+        life: seconds(o.seconds, 0.6, 3),
+      });
+    },
+    /** The whole board shakes, `strength` pixels at first (at most 12), for `seconds`. Off for reduced motion. */
+    shake: function (s, strength, secs) {
+      var e = fxOf(s);
+      e.shake = { at: e.t, life: seconds(secs, 0.3, 2), p: clamp(Number(strength) || 4, 0, 12) };
+      return s;
+    },
+    /** A colour over the board that fades out: a hit or a power-up. Kept faint (a third at most). */
+    flash: function (s, colour, secs) {
+      var e = fxOf(s);
+      e.flash = { at: e.t, life: seconds(secs, 0.25, 1.5), c: colour || "#ffffff" };
+      return s;
+    },
+    /** The effects' shapes added to `shapes` (a frame from draw), on top. Returns the list. */
+    draw: function (s, shapes) {
+      var out = Array.isArray(shapes) ? shapes : [];
+      var e = s && s.effects;
+      if (!e) return out;
+      e.items.forEach(function (it) {
+        var age = e.t - it.at;
+        var t = age / it.life;
+        if (it.k === "pop") {
+          var ease = 1 - (1 - t) * (1 - t);
+          out.push(["text", it.x, it.y - it.rise * ease, it.text, fade(it.c, t < 0.6 ? 1 : (1 - t) / 0.4), it.size * (t < 0.12 ? 0.7 + t * 2.5 : 1)]);
+        } else if (it.k === "burst") {
+          for (var i = 0; i < it.count; i++) {
+            var a = it.spread >= Math.PI * 2 - 0.01 ? (i / it.count) * Math.PI * 2 + hash(it.id * 97 + i) * 0.6 : it.angle - it.spread / 2 + it.spread * ((i + hash(it.id * 97 + i)) / it.count);
+            var v = it.speed * (0.45 + 0.8 * hash(it.id * 131 + i));
+            var px = it.x + Math.cos(a) * v * age;
+            var py = it.y + Math.sin(a) * v * age + 0.5 * it.g * age * age;
+            var r = it.size * (1 - t * 0.7);
+            out.push(["circle", px, py, r, fade(it.cols[i % it.cols.length], 1 - t * t)]);
+          }
+        }
+      });
+      if (e.flash) {
+        var ft = (e.t - e.flash.at) / e.flash.life;
+        out.push(["rect", -20, -20, 1000, 1000, fade(e.flash.c, 0.33 * (1 - ft))]);
+      }
+      return out;
+    },
+    /** How far the board is shaken now, [x, y] in pixels: the runtime moves the frame by it. */
+    shift: function (s) {
+      var e = s && s.effects;
+      if (!e || !e.shake) return [0, 0];
+      var age = e.t - e.shake.at;
+      var p = e.shake.p * (1 - age / e.shake.life);
+      return [Math.round((hash(e.t * 3 + 1) * 2 - 1) * p * 10) / 10, Math.round((hash(e.t * 7 + 2) * 2 - 1) * p * 10) / 10];
+    },
+  };
+
+  /** Asks the runtime to play a sound: one of kit.sounds. Options: pitch (0.5 to 2). At most 4 a step. */
+  function sfx(s, name, o) {
+    if (SOUNDS.indexOf(name) < 0) return s;
+    var e = fxOf(s);
+    e.sounds.push([++e.n, name, clamp(Number(o && o.pitch) || 1, 0.5, 2)]);
+    if (e.sounds.length > 4) e.sounds.splice(0, e.sounds.length - 4);
+    return s;
+  }
+
   var kit = {
-    version: 2,
+    version: 2.1,
+    fx: fx,
+    sfx: sfx,
+    sounds: SOUNDS.slice(),
     d3: d3,
     clamp: clamp,
     lerp: lerp,

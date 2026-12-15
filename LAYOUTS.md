@@ -43,7 +43,7 @@ Place each slot as an empty element with `data-slot="<name>"`; the card moves th
 | --- | --- | --- |
 | `stage` | The board. Its size follows `--g-max-h` (its largest height, 560 px by default): set it on your layout to make the game bigger or smaller | exactly once |
 | `hud` | The scores: score, best, level, lives, timer (`.g-hud`, with `.g-stat` items: a `span` label and a `b` value) | exactly once |
-| `buttons` | Back (when there is one), pause and restart (`.g-icon` buttons) | exactly once |
+| `buttons` | Back (when there is one), pause, sound and restart (`.g-icon` buttons) | exactly once |
 | `pad` | The touch keys (`.g-pad`, with `.g-key-left`, `-right`, `-up`, `-down` and `-a`). Hidden when there is a keyboard | exactly once |
 | `status` | A line of text from the game, such as "Wave 2" or "Paused" | at most once |
 | `progress` | The progress bar, when the game has one | at most once |

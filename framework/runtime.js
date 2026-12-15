@@ -2,7 +2,8 @@
 // three pure functions, start(rand), step(state, input, rand) and draw(state) (framework/README.md). The runtime owns
 // everything else: the frame loop (60 steps a second), the keyboard and the touch pad, the painting, and the reusable
 // components around the board: score, best score, level, lives, timer, progress bar, status line, pause, restart and
-// the way back to the directory. A game never touches the page, a timer, the clock or the network.
+// the way back to the directory, and the sound and screen shake a game asks for with kit.sfx and kit.fx. A game never
+// touches the page, a timer, the clock or the network.
 //
 // Adapted from the BizPlug activities runtime (github.com/msg2ai/bizplug-plugins, activities/runtime.js, MIT), so a
 // BizPlug game runs here unchanged.
@@ -101,6 +102,8 @@
     play: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4v12l10-6z"/></svg>',
     pause: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 4h3.5v12H5zM11.5 4H15v12h-3.5z"/></svg>',
     restart: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10a6 6 0 1 0 2-4.5"/><path d="M4 3v4h4"/></svg>',
+    sound: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8v4h3l4 3V5L6 8z"/><path d="M13 7.5a4 4 0 0 1 0 5M15.5 5a7.5 7.5 0 0 1 0 10"/></svg>',
+    mute: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8v4h3l4 3V5L6 8z"/><path d="M13.5 8l4 4M17.5 8l-4 4"/></svg>',
     back: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l-6 6 6 6"/></svg>',
   };
   var PAD_NAME = { left: "Left", right: "Right", up: "Up", down: "Down" };
@@ -128,6 +131,100 @@
 
   var KEYS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", a: "left", d: "right", w: "up", s: "down", A: "left", D: "right", W: "up", S: "down", " ": "a", Enter: "a", x: "a", X: "a", z: "a", Z: "a" };
 
+  // ---- Sound: made in the browser from a few notes, so there are no files to load or check ----
+  //
+  // A note is [wave, from Hz, to Hz, starts at (s), lasts (s), loudness]. "noise" is filtered noise at that pitch.
+  var NOTES = {
+    blip: [["square", 520, 620, 0, 0.06, 0.25]],
+    tick: [["square", 900, 900, 0, 0.025, 0.15]],
+    coin: [["square", 988, 988, 0, 0.07, 0.22], ["square", 1319, 1319, 0.07, 0.16, 0.22]],
+    jump: [["triangle", 260, 620, 0, 0.16, 0.5]],
+    shoot: [["sawtooth", 880, 180, 0, 0.12, 0.2]],
+    hit: [["noise", 900, 300, 0, 0.14, 0.5], ["square", 180, 70, 0, 0.16, 0.3]],
+    boom: [["noise", 500, 60, 0, 0.45, 0.7], ["sine", 120, 40, 0, 0.4, 0.6]],
+    power: [["square", 392, 392, 0, 0.08, 0.2], ["square", 523, 523, 0.07, 0.08, 0.2], ["square", 659, 659, 0.14, 0.08, 0.2], ["square", 784, 784, 0.21, 0.18, 0.2]],
+    win: [["triangle", 523, 523, 0, 0.13, 0.45], ["triangle", 659, 659, 0.12, 0.13, 0.45], ["triangle", 784, 784, 0.24, 0.13, 0.45], ["triangle", 1047, 1047, 0.36, 0.4, 0.45]],
+    lose: [["triangle", 392, 370, 0, 0.18, 0.45], ["triangle", 330, 311, 0.17, 0.18, 0.45], ["triangle", 262, 196, 0.34, 0.45, 0.45]],
+  };
+  var SOUND_KEY = "gamezplug-sound";
+  var audio = null; // { ctx, out, noise }: one for the page, made after the player's first press
+
+  function soundPref() {
+    try {
+      return root.localStorage.getItem(SOUND_KEY) !== "off";
+    } catch (e) {
+      return true;
+    }
+  }
+  function saveSoundPref(on) {
+    try {
+      root.localStorage.setItem(SOUND_KEY, on ? "on" : "off");
+    } catch (e) {
+      /* not kept in this frame */
+    }
+  }
+  /** Starts the audio, from a press (browsers keep a page silent until one). */
+  function wakeAudio() {
+    var AC = root.AudioContext || root.webkitAudioContext;
+    if (!AC) return;
+    try {
+      if (!audio) {
+        var ctx = new AC();
+        var out = ctx.createGain();
+        out.gain.value = 0.35;
+        out.connect(ctx.destination);
+        var buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.5), ctx.sampleRate);
+        var d = buf.getChannelData(0);
+        var r = seeded(5);
+        for (var i = 0; i < d.length; i++) d[i] = r() * 2 - 1;
+        audio = { ctx: ctx, out: out, noise: buf };
+      }
+      if (audio.ctx.state === "suspended") {
+        var p = audio.ctx.resume();
+        if (p && p.catch) p.catch(function () {});
+      }
+    } catch (e) {
+      audio = null;
+    }
+  }
+  function playSound(name, pitch) {
+    var notes = Object.prototype.hasOwnProperty.call(NOTES, name) ? NOTES[name] : null;
+    if (!audio || !notes || audio.ctx.state !== "running") return;
+    pitch = Math.min(2, Math.max(0.5, Number(pitch) || 1));
+    try {
+      var ctx = audio.ctx;
+      notes.forEach(function (n) {
+        var t = ctx.currentTime + n[3];
+        var src;
+        var last;
+        if (n[0] === "noise") {
+          src = ctx.createBufferSource();
+          src.buffer = audio.noise;
+          last = ctx.createBiquadFilter();
+          last.type = "lowpass";
+          last.frequency.setValueAtTime(n[1] * pitch, t);
+          last.frequency.exponentialRampToValueAtTime(Math.max(20, n[2] * pitch), t + n[4]);
+          src.connect(last);
+        } else {
+          src = last = ctx.createOscillator();
+          src.type = n[0];
+          src.frequency.setValueAtTime(n[1] * pitch, t);
+          src.frequency.exponentialRampToValueAtTime(Math.max(20, n[2] * pitch), t + n[4]);
+        }
+        var env = ctx.createGain();
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.exponentialRampToValueAtTime(n[5], t + 0.006);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + n[4]);
+        last.connect(env);
+        env.connect(audio.out);
+        src.start(t);
+        src.stop(t + n[4] + 0.02);
+      });
+    } catch (e) {
+      /* a sound that cannot play is skipped */
+    }
+  }
+
   /**
    * A playable game in `el`. Options: factory (the game function), name, mode ("dark" or "light"), best (a starting
    * best score), onBest(score), onExit() (shows a Back button), onEnd({ score, best, won }), autoplay.
@@ -154,6 +251,7 @@
       (o.onExit ? '<button class="g-icon" data-g="exit" aria-label="Back to the games">' + ICON.back + "</button>" : "") +
       '<div class="g-hud" aria-live="off">' + hud(first, best) + "</div>" +
       '<button class="g-icon" data-g="pause" aria-label="Pause" hidden>' + ICON.pause + "</button>" +
+      '<button class="g-icon" data-g="sound" aria-pressed="' + soundPref() + '" aria-label="Sound">' + (soundPref() ? ICON.sound : ICON.mute) + "</button>" +
       '<button class="g-icon" data-g="restart" aria-label="Restart">' + ICON.restart + "</button>" +
       "</div>" +
       '<div class="g-status" aria-live="polite">' + h(first && first.status ? String(first.status).slice(0, 48) : "") + "</div>" +
@@ -184,7 +282,32 @@
     var hit = { left: false, right: false, up: false, down: false, a: false };
     var run = null;
     var dead = false;
+    var sound = soundPref();
+    var calm = false;
+    try {
+      calm = Boolean(root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    } catch (e) {
+      /* motion stays on */
+    }
 
+    function setSound(on) {
+      sound = on;
+      saveSoundPref(on);
+      if (on) wakeAudio();
+      var b = (o.root || box).querySelector("[data-g=sound]");
+      if (!b) return;
+      b.innerHTML = on ? ICON.sound : ICON.mute;
+      b.setAttribute("aria-pressed", String(on));
+    }
+    /** Plays what kit.sfx asked for since the last step, each once. */
+    function playNew(s, me) {
+      var list = s && s.effects && Array.isArray(s.effects.sounds) ? s.effects.sounds : [];
+      list.slice(-4).forEach(function (x) {
+        if (!Array.isArray(x) || !(x[0] > me.heard)) return;
+        me.heard = x[0];
+        if (sound) playSound(String(x[1]), x[2]);
+      });
+    }
     function press(k, on) {
       if (!(k in held)) return;
       if (on && !held[k]) hit[k] = true;
@@ -262,6 +385,10 @@
       var what = t.getAttribute("data-g");
       if (what === "play" || what === "restart") begin();
       else if (what === "pause") setPaused(!(run && run.paused));
+      else if (what === "sound") {
+        setSound(!sound);
+        if (run && !run.paused) stage.focus({ preventScroll: true });
+      }
       else if (what === "exit") {
         stop();
         if (o.onExit) o.onExit();
@@ -289,6 +416,7 @@
     function begin() {
       if (dead) return;
       stop();
+      if (sound) wakeAudio();
       var canvas = stage.querySelector("canvas");
       if (!canvas) {
         canvas = document.createElement("canvas");
@@ -311,9 +439,10 @@
         v = String(v || "");
         return TOKENS[v] ? tok[v] : HEX.test(v) ? v : "";
       };
-      var paint = function (list) {
+      var paint = function (list, shift) {
         c2.setTransform(dpr, 0, 0, dpr, 0, 0);
         c2.clearRect(0, 0, g.width, g.height);
+        if (shift && (shift[0] || shift[1])) c2.translate(num(shift[0]), num(shift[1]));
         (Array.isArray(list) ? list : []).slice(0, MAX_SHAPES).forEach(function (c) {
           if (!Array.isArray(c)) return;
           var f;
@@ -360,7 +489,7 @@
       } catch (e) {
         return fail(e);
       }
-      run = { on: true, paused: false, raf: 0, last: 0, acc: 0, slow: 0, status: "", shown: "", prog: "" };
+      run = { on: true, paused: false, raf: 0, last: 0, acc: 0, slow: 0, status: "", shown: "", prog: "", heard: 0 };
       var me = run;
       pauseBtn.hidden = false;
       setPaused(false);
@@ -398,12 +527,13 @@
           while (me.acc >= STEP && n < 5) {
             gs = g.step(gs, { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, hit: { left: hit.left, right: hit.right, up: hit.up, down: hit.down, a: hit.a } }, rand) || gs;
             hit.left = hit.right = hit.up = hit.down = hit.a = false;
+            playNew(gs, me);
             me.acc -= STEP;
             n++;
             if (gs && gs.over) break;
           }
           if (n === 5) me.acc = 0;
-          paint(g.draw(gs));
+          paint(g.draw(gs), calm || !kit || !kit.fx ? null : kit.fx.shift(gs));
         } catch (e) {
           return fail(e);
         }
@@ -447,5 +577,5 @@
     }
   }
 
-  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, version: 1 };
+  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, sounds: Object.keys(NOTES), version: 2.1 };
 })(typeof globalThis !== "undefined" ? globalThis : this);

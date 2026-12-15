@@ -255,7 +255,7 @@
     var parts = {
       stage: app.querySelector(".g-stage"),
       hud: app.querySelector(".g-hud"),
-      buttons: [app.querySelector("[data-g=exit]"), app.querySelector("[data-g=pause]"), app.querySelector("[data-g=restart]")].filter(Boolean),
+      buttons: [app.querySelector("[data-g=exit]"), app.querySelector("[data-g=pause]"), app.querySelector("[data-g=sound]"), app.querySelector("[data-g=restart]")].filter(Boolean),
       pad: app.querySelector(".g-pad"),
       status: app.querySelector(".g-status"),
       progress: app.querySelector(".g-progress-slot"),

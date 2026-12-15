@@ -288,3 +288,64 @@ test("the 3D template makes a game that passes", async () => {
   assert.deepEqual(playProblems(code, kitJs).problems, []);
   assert.deepEqual(svgProblems(fs.readFileSync(resolve(root, "templates/3d/cover.svg"), "utf8")), []);
 });
+
+test("effects stay in the state, age, are capped and draw valid shapes", async () => {
+  const { loadGame } = await import("../framework/check.js");
+  const { kit } = loadGame("function game() {}", kitJs);
+  const make = () => {
+    const s = {};
+    kit.fx.pop(s, 10, 20, "+100", { colour: "#fff" });
+    kit.fx.burst(s, 50, 50, { colours: ["#ff0000", "a1"], count: 999 });
+    kit.fx.flash(s, "#ff0000", 0.2);
+    kit.fx.shake(s, 99, 0.2);
+    return s;
+  };
+  const s = make();
+  kit.fx.step(s);
+  const list = kit.fx.draw(s, [["rect", 0, 0, 10, 10, "bg"]]);
+  assert.equal(list.length, 1 + 1 + 40 + 1);
+  assert.equal(list[0][0], "rect");
+  assert.ok(list.flat().every((v) => typeof v !== "number" || Number.isFinite(v)));
+  assert.ok(list.filter((c) => c[0] === "circle").every((c) => c[4] === "a1" || /^#[0-9a-f]{8}$/.test(c[4])));
+  assert.ok(kit.fx.shift(s).every((v) => Math.abs(v) <= 12) && kit.fx.shift(s).some((v) => v !== 0));
+  // The same calls give the same frame: a game with effects stays replayable.
+  const again = make();
+  kit.fx.step(again);
+  assert.equal(JSON.stringify(kit.fx.draw(again, [["rect", 0, 0, 10, 10, "bg"]])), JSON.stringify(list));
+  // They end, and cannot pile up.
+  for (let i = 0; i < 300; i++) kit.fx.step(s);
+  assert.equal(kit.fx.draw(s, []).length, 0);
+  assert.deepEqual([...kit.fx.shift(s)], [0, 0]);
+  for (let i = 0; i < 500; i++) kit.fx.pop(s, 0, 0, "x");
+  assert.equal(s.effects.items.length, 48);
+  // Nothing to draw before the first effect.
+  assert.equal(kit.fx.draw({}, []).length, 0);
+});
+
+test("sounds are numbered, capped, known to the runtime and nothing else", async () => {
+  const vm = await import("node:vm");
+  const fs = await import("node:fs");
+  const box = vm.createContext({});
+  vm.runInContext(kitJs, box);
+  vm.runInContext(fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8"), box);
+  const { GamesKit: kit, GamesRuntime: rt } = box;
+  assert.deepEqual([...kit.sounds].sort(), [...rt.sounds].sort());
+  assert.equal(kit.version, 2.1);
+  assert.equal(rt.version, 2.1);
+  const s = {};
+  kit.sfx(s, "no-such-sound");
+  assert.equal(s.effects, undefined);
+  for (let i = 0; i < 9; i++) kit.sfx(s, "coin", { pitch: 99 });
+  assert.equal(s.effects.sounds.length, 4);
+  const seq = [...s.effects.sounds].map((x) => x[0]);
+  assert.deepEqual(seq, [...seq].sort((a, b) => a - b));
+  assert.equal(new Set(seq).size, 4);
+  assert.equal(s.effects.sounds[0][2], 2);
+});
+
+test("the arcade template, with effects and sounds, passes", async () => {
+  const fs = await import("node:fs");
+  const code = fs.readFileSync(resolve(root, "templates/arcade/game.js"), "utf8");
+  assert.deepEqual(codeProblems(code), []);
+  assert.deepEqual(playProblems(code, kitJs).problems, []);
+});
