@@ -1,0 +1,44 @@
+{
+  "$schema": "../../framework/game.schema.json",
+  "id": "chai-catcher",
+  "name": "Chai Catcher",
+  "summary": "Catch falling chai, biscuits, and samosas while dodging spicy chillies.",
+  "description": "Move your wooden tray left and right to catch falling cups of chai, crispy biscuits, samosas, and rare golden kettles while dodging spicy red chillies.\n\nBuild streaks for up to 5x combo multipliers, trigger Chai Fever (2x points) at a 15-streak, and grab power-ups like Shield, Big Tray, Magnet, and Slow-Mo!",
+  "category": "arcade",
+  "tags": [
+    "catch",
+    "keyboard",
+    "touch"
+  ],
+  "author": {
+    "name": "Devesh Tripathi",
+    "github": "deveshtripathiii"
+  },
+  "version": "1.0.0",
+  "license": "MIT",
+  "instructions": {
+    "goal": "Catch chai and snacks for 60 seconds without losing all your lives to chillies or missed cups.",
+    "controls": [
+      {
+        "keys": "Left and right",
+        "does": "Move the chai tray"
+      },
+      {
+        "keys": "P or Escape",
+        "does": "Pause"
+      }
+    ],
+    "tips": [
+      "Build a 15+ streak to trigger Chai Fever for 2x points.",
+      "Golden Kettles restore 1 life and award bonus points.",
+      "Grab blue/purple/teal power-up orbs for Shield, Big Tray, Magnet, or Slow-Mo."
+    ]
+  },
+  "theme": "nightfall",
+  "layout": "stacked",
+  "minutes": 2,
+  "art": {
+    "cover": "cover.svg",
+    "alt": "A warm arcade scene with a chai tray catching falling cups and snacks"
+  }
+}
