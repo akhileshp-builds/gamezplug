@@ -148,19 +148,37 @@ function game(ctx) {
 
     s.drops.forEach(function (d) {
       if (d.t === "cup") {
-        out.push(kit.shape.circle(d.x, d.y, 7, "#c97b36"));
-        out.push(kit.shape.circle(d.x, d.y - 2, 4, "#f3d9b1"));
+        // Chai cup: handle, body, cream top, steam
+        out.push(kit.shape.circle(d.x + 7, d.y, 4, "#b5651d"));
+        out.push(kit.shape.rect(d.x - 6, d.y - 5, 13, 12, "#c97b36", 3));
+        out.push(kit.shape.rect(d.x - 5, d.y - 5, 11, 3, "#f3d9b1", 1));
+        out.push(kit.shape.circle(d.x - 2, d.y - 9, 2, "#ffffff"));
+        out.push(kit.shape.circle(d.x + 2, d.y - 11, 2, "#ffffff"));
       } else if (d.t === "bis") {
-        out.push(kit.shape.rect(d.x - 6, d.y - 5, 12, 10, "#e8a838", 3));
+        // Biscuit with chocolate/bake dots
+        out.push(kit.shape.rect(d.x - 7, d.y - 5, 14, 10, "#e8a838", 3));
+        out.push(kit.shape.circle(d.x - 3, d.y - 1, 1.5, "#8c5319"));
+        out.push(kit.shape.circle(d.x + 3, d.y + 1, 1.5, "#8c5319"));
       } else if (d.t === "samosa") {
-        out.push(kit.shape.circle(d.x, d.y, 7, "#d48c28"));
+        // Samosa triangle built from stacked rects
+        out.push(kit.shape.rect(d.x - 2, d.y - 7, 4, 4, "#d48c28", 1));
+        out.push(kit.shape.rect(d.x - 5, d.y - 3, 10, 4, "#d48c28", 1));
+        out.push(kit.shape.rect(d.x - 8, d.y + 1, 16, 5, "#b87318", 2));
       } else if (d.t === "kettle") {
-        out.push(kit.shape.circle(d.x, d.y, 8, "#ffd43b"));
+        // Golden kettle: handle, spout, body, lid
+        out.push(kit.shape.rect(d.x - 9, d.y - 4, 5, 3, "#e6a800", 1));
+        out.push(kit.shape.circle(d.x, d.y, 7, "#ffd43b"));
+        out.push(kit.shape.rect(d.x + 5, d.y - 5, 4, 7, "#ffd43b", 2));
+        out.push(kit.shape.rect(d.x - 3, d.y - 9, 6, 3, "#fff3bf", 1));
       } else if (d.t === "chili") {
-        out.push(kit.shape.circle(d.x, d.y, 7, "#e03131"));
+        // Red chilli with green stem
+        out.push(kit.shape.rect(d.x - 2, d.y - 9, 4, 4, "#2b8a3e", 1));
+        out.push(kit.shape.rect(d.x - 4, d.y - 5, 8, 8, "#e03131", 3));
+        out.push(kit.shape.rect(d.x - 2, d.y + 2, 5, 6, "#c92a2a", 2));
       } else {
         var col = d.t === "shield" ? "#4dabf7" : d.t === "big" ? "#74c0fc" : d.t === "magnet" ? "#b197fc" : "#63e6be";
-        out.push(kit.shape.circle(d.x, d.y, 7, col));
+        out.push(kit.shape.circle(d.x, d.y, 8, col));
+        out.push(kit.shape.circle(d.x, d.y, 4, "#ffffff"));
       }
     });
 
