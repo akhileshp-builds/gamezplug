@@ -465,7 +465,10 @@
     stage.addEventListener("blur", release);
     // A press on the board while the demo plays hands the game back.
     stage.addEventListener("pointerdown", function (e) {
-      if (run && run.demo && !(e.target && e.target.closest && e.target.closest("[data-g]"))) endDemo();
+      if (run && run.demo && !(e.target && e.target.closest && e.target.closest("[data-g]"))) {
+        if (root.performance) demoEnded = root.performance.now();
+        endDemo();
+      }
     });
     if (g.pointer) {
       var place = function (e) {
@@ -542,6 +545,8 @@
       var t = e.target && e.target.closest ? e.target.closest("[data-g]") : null;
       if (!t) return;
       var what = t.getAttribute("data-g");
+      // The tap that ended a demo also lands on the button that appears under the finger: that one does not count.
+      if ((what === "play" || what === "watch") && root.performance && root.performance.now() - demoEnded < 450) return;
       if (what === "play" || what === "restart") begin();
       else if (what === "watch") begin(true);
       else if (what === "pause") setPaused(!(run && run.paused));
@@ -567,6 +572,7 @@
       over.querySelector(".g-final").textContent = note;
       over.querySelector("[data-g=play] span").textContent = "Play again";
     }
+    var demoEnded = -1e9;
     /** The demo (the game's own bot playing) stops and the board waits for the player. */
     function endDemo(note) {
       stop();
