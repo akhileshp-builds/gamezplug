@@ -1,0 +1,46 @@
+{
+  "$schema": "../../framework/game.schema.json",
+  "id": "GAME_ID",
+  "name": "GAME_NAME",
+  "summary": "One line about your game, for cards and search results.",
+  "description": "What the game is, in a few sentences.\n\nA blank line starts a new paragraph.",
+  "category": "puzzle",
+  "tags": [
+    "pushing",
+    "keyboard",
+    "touch"
+  ],
+  "author": {
+    "name": "AUTHOR_NAME",
+    "github": "AUTHOR_GITHUB"
+  },
+  "version": "1.0.0",
+  "license": "MIT",
+  "instructions": {
+    "goal": "Push a crate onto every mark to clear the level.",
+    "controls": [
+      {
+        "keys": "Arrows, or a swipe on the board",
+        "does": "Walk and push"
+      },
+      {
+        "keys": "Space or Undo",
+        "does": "Take a move back"
+      },
+      {
+        "keys": "P or Escape",
+        "does": "Pause"
+      }
+    ],
+    "tips": [
+      "Replace these with your own tips."
+    ]
+  },
+  "theme": "grove",
+  "layout": "stacked",
+  "minutes": 3,
+  "art": {
+    "cover": "cover.svg",
+    "alt": "Describe your cover art for people who cannot see it"
+  }
+}

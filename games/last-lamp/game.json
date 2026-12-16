@@ -1,0 +1,32 @@
+{
+  "$schema": "../../framework/game.schema.json",
+  "id": "last-lamp",
+  "name": "The Last Lamp",
+  "summary": "A short interactive story: a dark lighthouse, a storm, and a ship steering for the reef.",
+  "description": "You are put ashore on a rock at dusk. The lighthouse above you is dark, its old keeper wants it left that way, and a ship is steering for the reef.\n\nRead, and choose what to do. The lamp needs oil and a wick, the door needs a key, and every choice lets the ship come a little closer. There are several ways to light the lamp and more than one ending.",
+  "category": "adventure",
+  "tags": ["story", "interactive-fiction", "choices", "keyboard", "touch"],
+  "author": { "name": "BizPlug", "github": "msg2ai", "url": "https://www.bizplug.ai" },
+  "version": "1.0.0",
+  "license": "MIT",
+  "instructions": {
+    "goal": "Light the lamp before the ship reaches the reef. Kind choices and quick ones both score.",
+    "controls": [
+      { "keys": "A tap on a choice", "does": "Take it" },
+      { "keys": "Up and down", "does": "Move the highlight" },
+      { "keys": "Space or Choose", "does": "Take the highlighted choice" }
+    ],
+    "tips": [
+      "The lamp needs oil and a wick.",
+      "The bar shows how close the ship is.",
+      "The keeper knows more than she says at first."
+    ]
+  },
+  "theme": "nightfall",
+  "layout": "stacked",
+  "players": 1,
+  "minutes": 4,
+  "art": { "cover": "cover.svg", "alt": "A dark lighthouse on a rock in a rainstorm at night, a small ship with one lantern out on the water" },
+  "prompts": ["Let's play The Last Lamp", "Open an interactive story"],
+  "origin": ""
+}

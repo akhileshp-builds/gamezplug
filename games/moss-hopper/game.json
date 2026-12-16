@@ -1,0 +1,32 @@
+{
+  "$schema": "../../framework/game.schema.json",
+  "id": "moss-hopper",
+  "name": "Moss Hopper",
+  "summary": "A side-scrolling platformer: hop the gaps, land on the beetles and reach the door.",
+  "description": "A small frog crosses a mossy valley at dusk. Run and jump over the gaps, collect the fireflies, land on the beetles and keep off the thorns.\n\nEvery door opens a new valley, laid out afresh, with faster beetles. Three hurts and the run is over.",
+  "category": "action",
+  "tags": ["platformer", "pixel-art", "keyboard", "touch"],
+  "author": { "name": "BizPlug", "github": "msg2ai", "url": "https://www.bizplug.ai" },
+  "version": "1.0.0",
+  "license": "MIT",
+  "instructions": {
+    "goal": "Reach the door at the end of each valley. Three hurts and the run is over.",
+    "controls": [
+      { "keys": "Left and right", "does": "Run" },
+      { "keys": "Space or Jump", "does": "Jump (hold for a higher jump)" },
+      { "keys": "P or Escape", "does": "Pause" }
+    ],
+    "tips": [
+      "Land on a beetle to squash it.",
+      "You can still jump just after running off a ledge.",
+      "A hurt frog comes back on the last firm ground."
+    ]
+  },
+  "theme": "grove",
+  "layout": "stacked",
+  "players": 1,
+  "minutes": 4,
+  "art": { "cover": "cover.svg", "alt": "A green pixel frog leaping over a gap in a mossy valley at dusk, fireflies above and a red beetle ahead" },
+  "prompts": ["Let's play Moss Hopper", "Open a platformer"],
+  "origin": ""
+}
