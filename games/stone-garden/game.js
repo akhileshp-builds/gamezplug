@@ -53,9 +53,12 @@ function game(ctx) {
     action: "Undo",
     pointer: true,
     help: "Push every stone onto a gold plate. A stone pushed into a pond makes a bridge. Swipe or use the arrows.",
-    start: function () {
+    // The garden reached is kept (state.save), so the next game starts there instead of at the first.
+    start: function (rand, saved) {
       var s = { score: 0, over: false, won: false, level: 1, face: 1, hold: 0, t: 0 };
-      enter(s, 1);
+      var from = saved && typeof saved === "object" ? Math.floor(Number(saved.level)) : 1;
+      enter(s, from >= 1 && from <= LEVELS ? from : 1);
+      kit.music(s, ["E4 G4 A4:2 G4 E4 D4:2 E4 G4 B4:2 A4 G4 E4:2", "A2:4 E3:4 G2:4 D3:4"], { tempo: 84, volume: 0.35 });
       return s;
     },
     step: function (s, input) {
@@ -64,8 +67,8 @@ function game(ctx) {
       // A solved garden rests for a moment, then the next one opens.
       if (s.pause > 0) {
         if (--s.pause === 0) {
-          if (s.level >= LEVELS) { s.over = true; s.won = true; s.progress = 1; }
-          else enter(s, s.level + 1);
+          if (s.level >= LEVELS) { s.over = true; s.won = true; s.progress = 1; s.save = { level: 1 }; }
+          else { enter(s, s.level + 1); s.save = { level: s.level }; }
         }
         return s;
       }

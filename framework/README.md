@@ -67,7 +67,37 @@ The state is yours, with a few fields the runtime reads and shows around the boa
 | `progress` | A progress bar, 0 to 1 |
 | `status` | A line under the HUD (48 characters), such as "Wave 2" |
 
+| `save` | Not shown: what the game wants kept for the next time (below) |
+
 Pause, Restart and Back to the directory are buttons the runtime always shows.
+
+### Saved progress
+
+A game can keep a little between sessions: the level reached, a setting, the endings found. Put it in `state.save`,
+and the next game gets it back as the second argument of `start`:
+
+```js
+start: function (rand, saved) {
+  var level = saved && typeof saved === "object" && saved.level >= 1 && saved.level <= LEVELS ? Math.floor(saved.level) : 1;
+  ...
+},
+step: function (s, input) {
+  ...
+  if (cleared) { s.level++; s.save = { level: s.level }; }
+}
+```
+
+- `state.save` holds numbers, `true`, `false` and `null` only, in lists and in objects whose names are up to 16
+  letters, digits and `_`, at most 2,000 characters as JSON. No text: a host may show what a card keeps to its AI
+  model, and a game must not be able to write it a message. Keep a choice as a number, not as its words. The runtime
+  looks at it twice a second and when the game ends, and hands it to the page only when it has changed.
+- Where it is kept is the page's business, not the game's: in ChatGPT it is the card's widget state, which belongs to
+  that one card in that one conversation; on a web page it is the browser's own storage when the frame is allowed
+  any. It may be gone the next time, so a game must start well without it.
+- **Check what comes back.** `saved` may be `null`, or from an older version of your game. The checker starts your
+  game from its own save and from data it does not know, and a game that stops on either is refused.
+- The best score is kept by the runtime already. Examples: [Stone Garden](../games/stone-garden/) (the garden
+  reached) and [Four Lanterns](../games/four-lanterns/) (the round reached).
 
 ## Drawing
 
@@ -94,7 +124,40 @@ countdowns (`timer(s, key, seconds)`, `tick(s, key)`, `secondsLeft(s, key)`), an
 `in`, `out`, `inOut`, `back`, `bounce`, each from 0 to 1), `fx` and `sfx`, effects and sounds (below), `pointer`
 (above), and five larger parts, each with its own section below: `physics` and `tiles` (platformers and top-down
 games), `pixel` (sprites written as text), `rules` (grid puzzles as rewrite rules), `story` (interactive fiction)
-and `d3` (3D). `kit.version` is 2.2.
+and `d3` (3D). Smaller parts, in the table below: `music`, `tween`, `path`, `cells`, `think`, `cards`, `balls`
+and `ui`. `kit.version` is 2.3.
+
+| Part | For | What it gives |
+| --- | --- | --- |
+| `music(s, tune, { tempo, wave, volume, loop })` | A tune under the game | Notes as text, played on a loop by the runtime ([below](#effects-and-sounds)) |
+| `tween.to(s, name, from, to, seconds, ease)`, `.step(s)`, `.at(s, name)`, `.done(s, name)`, `.clear(s, name)` | Things that glide: a falling piece, a sliding card, a menu | A value that moves between two numbers along a `kit.ease` curve, kept in `s.tweens` (64 at most) |
+| `path.find(w, h, from, to, blocked, { diagonal })` | Enemies that chase, units that walk where you tap | The shortest way over a grid as a list of cells, or `null` (A*; grids of 6,400 cells at most) |
+| `path.reach(w, h, from, blocked, max)`, `path.line`, `path.sight` | Many chasers, move ranges, line of sight | Steps from a cell to every cell; the cells on a straight line; whether anything stands between two cells |
+| `cells.runs(grid, min)`, `.flood(grid, x, y)`, `.fall(grid)`, `.around(grid, x, y, diagonal)` | Matching and falling-block games | Rows of three or more, joined cells of one kind, gravity for a grid, neighbours |
+| `think.best(position, player, game, { depth, rand })` | An opponent for a board game | The best move by looking ahead (minimax with pruning, 20,000 positions at most a call) |
+| `cards.deck()`, `.name(card, long)`, `.red(card)`, `.draw(card, x, y, w, h, { down, lit })` | Card games | The 52 cards (shuffle with `kit.shuffle`), and a card as shapes: face, back or empty place |
+| `balls.ball(x, y, r, { vx, vy, m, still })`, `balls.step(list, { gravity, bounce, drag, bounds, boxes })`, `balls.rest(list)` | Pool, marbles, pegs, bubbles | Round bodies that bounce off walls, boxes and each other with their weight; the hits of each step |
+| `ui.column`, `ui.grid`, `ui.pick(s, input, boxes, { cols })`, `ui.buttons(boxes, labels, pick)` | Menus, level pickers, boards of squares | Boxes laid out for you, chosen with the arrows and the action key or with a tap, drawn as buttons |
+
+### An opponent that thinks ahead
+
+Describe a game of turns for two as four functions, and `kit.think.best` plays it:
+
+```js
+var RULES = {
+  moves: function (pos, who) { return [/* every move `who` (1 or 2) can make */]; },
+  play: function (pos, move, who) { return /* a NEW position: never change `pos` */; },
+  over: function (pos) { return /* true when the game has ended */; },
+  score: function (pos, who) { return /* how good `pos` is for `who`: a win scores very high */; },
+};
+var best = kit.think.best(s.pos, 2, RULES, { depth: 4, rand: rand });   // { move, score }
+if (best.move !== null) s.pos = RULES.play(s.pos, best.move, 2);
+```
+
+`depth` is the number of turns it looks ahead, which is also the difficulty: 1 is a beginner, and a game as small as
+three in a row is never lost at 9. A call stops after 20,000 positions, so a step stays quick; list the likeliest
+moves first (the middle of the board, captures) and it sees further within that. Keep the position small and plain:
+it is copied at every move. Examples: [Four Lanterns](../games/four-lanterns/) and the `board` template.
 
 Those parts borrow the words of engines people know (Phaser's Arcade Physics, PICO-8, PuzzleScript, Ink), so a game
 made for one of them can be ported, by hand or by an AI agent, without learning a new idea. They are not those
@@ -133,6 +196,16 @@ function draw(s) {
 - The runtime makes the sounds itself, so there are no audio files. Nothing plays before the player starts the game,
   and the sound button next to Pause turns it off. Never rely on sound alone to tell the player something.
 - Full examples: [Comet Watch](../games/comet-watch/) and the arcade template.
+
+**Music.** `kit.music(s, "E4 G4 A4:2 - C5", { tempo: 96 })` asks for a tune, which the runtime plays over and over
+with the same synth. A note is a letter from A to G, an optional `#` or `b`, an octave from 1 to 7 and an optional
+`:beats` (`A4:2` lasts two beats, `C5:0.5` half of one); `-` is a rest. Pass up to three tunes as a list for a melody,
+a bass line and a third voice (256 notes each). Options: `tempo` (40 to 240 beats a minute, 120), `wave`
+(`triangle`, `square`, `sawtooth` or `sine`), `volume` (0 to 1) and `loop` (`false` plays it once). Call it in
+`start`, or in `step` when the mood changes: asking for the tune that is playing changes nothing, and
+`kit.music(s, null)` stops it. The sound button turns music off with the sounds, and it stops when the game is paused
+or over. Keep it quiet (a `volume` near 0.3) and write your own tune: a melody from a film or another game is someone
+else's work.
 
 ## Platformers: bodies, tile maps and sprites
 

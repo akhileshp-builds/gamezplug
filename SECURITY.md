@@ -11,7 +11,10 @@ Games are code from contributors that runs inside other people's chats. Several 
 
 1. **The contract.** A game is a pure function: it gets its input (keys, and for a game that asks, where the
    pointer is on its own board) and its randomness from the runtime and returns shapes. The runtime, not the game,
-   touches the page.
+   touches the page. The one thing a game can leave behind is its saved progress (`state.save`): the runtime keeps it
+   only when it is numbers, `true`, `false` and `null` under short plain names, 2,000 characters at most. It may hold
+   no text, because a host can show what a card keeps to its AI model, and the game gets back a copy, checked the
+   same way.
 2. **Static checks** (`framework/check.js`) refuse code that names the page, the network, timers, the clock,
    `eval`/`Function`, prototypes, constructors or escaped names, and artwork with scripts, styles or outside links.
 3. **A played check.** Every game is played for a minute in an empty `node:vm` context with a time limit.

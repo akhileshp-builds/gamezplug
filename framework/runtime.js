@@ -226,9 +226,31 @@
     }
   }
 
+  var TUNE_WAVES = { triangle: 1, square: 1, sawtooth: 1, sine: 1 };
+  /** One note of a tune: a plain tone with a soft start and end. */
+  function tone(wave, hz, at, secs, loud) {
+    try {
+      var ctx = audio.ctx;
+      var osc = ctx.createOscillator();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(hz, at);
+      var env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, at);
+      env.gain.exponentialRampToValueAtTime(Math.max(0.0002, loud), at + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.0001, at + secs);
+      osc.connect(env);
+      env.connect(audio.out);
+      osc.start(at);
+      osc.stop(at + secs + 0.02);
+    } catch (e) {
+      /* a note that cannot play is skipped */
+    }
+  }
+
   /**
    * A playable game in `el`. Options: factory (the game function), name, mode ("dark" or "light"), best (a starting
-   * best score), onBest(score), onExit() (shows a Back button), onEnd({ score, best, won }), autoplay.
+   * best score), onBest(score), onExit() (shows a Back button), onEnd({ score, best, won }), autoplay,
+   * saved (what the game kept the last time, given to start) and onSave(data) (called when state.save changes).
    */
   function player(el, o) {
     o = o || {};
@@ -239,9 +261,11 @@
       return { destroy: function () {}, restart: function () {} };
     }
     var best = Number(o.best) || 0;
+    // What the game asked to keep (state.save): small plain data, handed back to start(rand, saved) the next time.
+    var saved = plain(o.saved);
     var first;
     try {
-      first = g.start(seeded(1));
+      first = g.start(seeded(1), plain(saved));
     } catch (e) {
       first = { score: 0 };
     }
@@ -310,6 +334,50 @@
         me.heard = x[0];
         if (sound) playSound(String(x[1]), x[2]);
       });
+    }
+    /** Keeps the tune kit.music asked for going: the notes of the next moment are queued each frame. */
+    var tune = null;
+    function playMusic(s) {
+      var m = s && s.effects && s.effects.music;
+      if (!m || !sound || !audio || audio.ctx.state !== "running" || !Array.isArray(m.voices)) {
+        tune = null;
+        return;
+      }
+      var now = audio.ctx.currentTime;
+      if (!tune || tune.n !== m.n) tune = { n: m.n, pos: [0, 0, 0], at: [now + 0.06, now + 0.06, now + 0.06] };
+      var beat = 60 / Math.min(240, Math.max(40, Number(m.tempo) || 120));
+      var wave = TUNE_WAVES[m.wave] === 1 ? m.wave : "triangle";
+      var loud = Math.min(1, Math.max(0, Number(m.volume))) * 0.22 || 0;
+      m.voices.slice(0, 3).forEach(function (v, i) {
+        if (!Array.isArray(v) || !v.length) return;
+        // After a pause the tune goes on from now, not from where the clock ran to.
+        if (tune.at[i] < now - 0.3) tune.at[i] = now + 0.06;
+        for (var q = 0; q < 16 && tune.at[i] < now + 0.25; q++) {
+          if (tune.pos[i] >= v.length) {
+            if (m.loop === false) return;
+            tune.pos[i] = 0;
+          }
+          var note = v[tune.pos[i]++];
+          var len = Math.min(16, Math.max(0.25, Number(note && note[1]) || 1)) * beat;
+          var hz = Number(note && note[0]) || 0;
+          if (hz >= 20 && hz <= 4200 && loud > 0) tone(wave, hz, tune.at[i], len * 0.92, loud);
+          tune.at[i] += len;
+        }
+      });
+    }
+    /** Hands state.save to the page when it has changed, so the next game can start from it. */
+    function keep(s, me) {
+      if (!s || s.save === undefined) return;
+      var js = "";
+      try {
+        js = JSON.stringify(s.save);
+      } catch (e) {
+        return;
+      }
+      if (typeof js !== "string" || js.length > SAVE_MAX || js === me.kept || !numbersOnly(JSON.parse(js), 0)) return;
+      me.kept = js;
+      saved = JSON.parse(js);
+      if (o.onSave) o.onSave(JSON.parse(js));
     }
     function press(k, on) {
       if (!(k in held)) return;
@@ -531,11 +599,11 @@
       var rand = seeded((Date.now() ^ (Math.random() * 4294967296)) >>> 0);
       var gs;
       try {
-        gs = g.start(rand);
+        gs = g.start(rand, plain(saved));
       } catch (e) {
         return fail(e);
       }
-      run = { on: true, paused: false, raf: 0, last: 0, acc: 0, slow: 0, status: "", shown: "", prog: "", heard: 0 };
+      run = { on: true, paused: false, raf: 0, last: 0, acc: 0, slow: 0, status: "", shown: "", prog: "", heard: 0, kept: "", frames: 0 };
       var me = run;
       pauseBtn.hidden = false;
       setPaused(false);
@@ -580,6 +648,8 @@
             if (gs && gs.over) break;
           }
           if (n === 5) me.acc = 0;
+          playMusic(gs);
+          if (++me.frames % 30 === 0 || (gs && gs.over)) keep(gs, me);
           paint(g.draw(gs), calm || !kit || !kit.fx ? null : kit.fx.shift(gs));
         } catch (e) {
           return fail(e);
@@ -616,6 +686,29 @@
     };
   }
 
+  var SAVE_MAX = 2000;
+  /**
+   * Whether saved data holds numbers, true, false and null only, in lists and under short plain names. No text: a
+   * host may show what a card keeps to its AI model, and a game must not be able to write it a message.
+   */
+  function numbersOnly(v, depth) {
+    if (v === null || typeof v === "boolean") return true;
+    if (typeof v === "number") return isFinite(v);
+    if (typeof v !== "object" || depth > 4) return false;
+    if (Array.isArray(v)) return v.every(function (x) { return numbersOnly(x, depth + 1); });
+    return Object.keys(v).every(function (k) { return /^[A-Za-z][A-Za-z0-9_]{0,15}$/.test(k) && numbersOnly(v[k], depth + 1); });
+  }
+  /** A copy of saved data as plain JSON, or null: nothing a page handed in reaches the game as it is. */
+  function plain(v) {
+    if (v === undefined || v === null) return null;
+    try {
+      var js = JSON.stringify(v);
+      return typeof js === "string" && js.length <= SAVE_MAX && numbersOnly(JSON.parse(js), 0) ? JSON.parse(js) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function safeFrame(g, s) {
     try {
       return svg(g.draw(s));
@@ -624,5 +717,5 @@
     }
   }
 
-  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, sounds: Object.keys(NOTES), version: 2.2 };
+  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, sounds: Object.keys(NOTES), saveMax: SAVE_MAX, version: 2.3 };
 })(typeof globalThis !== "undefined" ? globalThis : this);
