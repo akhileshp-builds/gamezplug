@@ -5,10 +5,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { CATEGORIES, LAYOUTS, LAYOUT_FILES, SECRET, checkCommunityTheme, gameProblems, layoutPackage, layoutProblems, themeLook, themeProblems } from "./check.js";
+import { CATEGORIES, LAYOUTS, LAYOUT_FILES, SECRET, artData, checkCommunityTheme, gameProblems, layoutPackage, layoutProblems, themeLook, themeProblems } from "./check.js";
 import { svgDataUri } from "./svg.js";
 
-const GAME_FILES = new Set(["game.json", "game.js", "cover.svg", "README.md"]);
+const GAME_FILES = new Set(["game.json", "game.js", "cover.svg", "README.md", "art"]);
 const ID = /^[a-z][a-z0-9-]{1,39}$/;
 
 const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : null);
@@ -137,7 +137,19 @@ export function readGame(root, id) {
     meta = null;
   }
   const extra = readdirSync(dir).filter((n) => !GAME_FILES.has(n));
-  return { folder: id, meta, code: read(join(dir, "game.js")) ?? "", cover: read(join(dir, "cover.svg")), extra };
+  // art/: the game's pictures. SVG is read as text, PNG and WebP as bytes; anything else there is named as extra.
+  const art = {};
+  const artDir = join(dir, "art");
+  if (existsSync(artDir)) {
+    if (!statSync(artDir).isDirectory()) extra.push("art");
+    else
+      for (const n of readdirSync(artDir).sort()) {
+        const p = join(artDir, n);
+        if (statSync(p).isDirectory()) extra.push(`art/${n}/`);
+        else art[n] = n.endsWith(".svg") ? readFileSync(p, "utf8") : readFileSync(p);
+      }
+  }
+  return { folder: id, meta, code: read(join(dir, "game.js")) ?? "", cover: read(join(dir, "cover.svg")), extra, art };
 }
 
 export function readPlugins(root) {
@@ -206,7 +218,7 @@ export function bundle(root, { today = new Date().toISOString().slice(0, 10) } =
       author: m.author, version: m.version, license: m.license, instructions: m.instructions,
       theme: m.theme ?? "nightfall", layout: m.layout ?? "stacked", players: 1, minutes: m.minutes ?? null,
       art: { alt: m.art?.alt ?? `${m.name} cover art` }, prompts: m.prompts ?? [], origin: m.origin ?? "",
-      added: dates.added, updated: dates.updated, cover: svgDataUri(g.cover), code: g.code,
+      added: dates.added, updated: dates.updated, cover: svgDataUri(g.cover), code: g.code, images: artData(g.art),
     });
   }
   const featuredFile = read(join(root, "catalog", "featured.json"));

@@ -4,7 +4,9 @@
 import vm from "node:vm";
 import { svgProblems } from "./svg.js";
 
-export const LIMITS = { code: 48_000, shapes: 4000, playSteps: 3600, playMs: 5000 };
+export const LIMITS = { code: 48_000, shapes: 4000, playSteps: 3600, playMs: 5000, botSteps: 36_000, botMs: 10_000 };
+/** A game's pictures (its art/ folder): how many, how large each and together (bytes), and how many pixels a side. */
+export const ART_LIMITS = { files: 12, each: 80_000, total: 240_000, side: 1024 };
 export const CATEGORIES = [
   { id: "action", name: "Action" },
   { id: "adventure", name: "Adventure" },
@@ -118,7 +120,7 @@ export function loadGame(code, kitJs, timeout = 1000) {
  * Plays game.js for a minute of game time with made-up key presses, starting again after each game over, in a
  * sandbox that stops it after 5 seconds. Returns the problems and what happened.
  */
-export function playProblems(code, kitJs, steps = LIMITS.playSteps) {
+export function playProblems(code, kitJs, steps = LIMITS.playSteps, artNames = []) {
   const play = `(function () {
 "use strict";
 var game = (function () { "use strict";
@@ -127,7 +129,8 @@ return game; })();
 function rngOf(seed) { var a = seed >>> 0; return function () { a = (a + 0x6d2b79f5) >>> 0; var t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 var rng = rngOf(7), keys = rngOf(11);
 var out = [];
-var KINDS = { rect: 6, circle: 5, poly: 8, line: 6, text: 6 };
+var KINDS = { rect: 6, circle: 5, poly: 8, line: 6, text: 6, glow: 5, grad: 7, image: 6 };
+var ART = ${JSON.stringify(artNames.map(String))};
 var report = { games: 1, overs: 0, best: 0, shapes: 0, saves: 0 };
 var lastSave;
 // state.save is what the game asks the page to keep: small plain data that start(rand, saved) gets back.
@@ -167,8 +170,9 @@ var look = function (list, at) {
   report.shapes = Math.max(report.shapes, list.length);
   for (var i = 0; i < list.length; i++) {
     var c = list[i];
-    if (!Array.isArray(c) || !KINDS[c[0]]) return "draw(state): shape " + i + " is not one of rect, circle, poly, line, text (step " + at + ").";
+    if (!Array.isArray(c) || !KINDS[c[0]]) return "draw(state): shape " + i + " is not one of rect, circle, poly, line, text, glow, grad, image (step " + at + ").";
     if (c.length < KINDS[c[0]]) return "draw(state): a " + c[0] + " needs at least " + KINDS[c[0]] + " values (step " + at + ").";
+    if (c[0] === "image" && ART.indexOf(String(c[1])) < 0) return "draw(state): there is no picture '" + String(c[1]).slice(0, 24) + "' in the game's art folder (step " + at + ").";
   }
   return "";
 };
@@ -220,13 +224,132 @@ return { problems: [], report: report };
   }
 }
 
-/** Every problem with one game: { meta, code, cover } as read from its folder. */
-export function gameProblems({ folder, meta, code, cover, extra = [] }, kitJs, themes, layouts = LAYOUTS) {
+/**
+ * Lets the game's own bot play it, from a fresh start, through the same input a person gives (kit.bot.input), on two
+ * seeds. A game with a bot must be finished by it: `over` within ten minutes of game time. Returns the problems and,
+ * for the first seed, { won, score, steps }; `wins` counts the seeds it won.
+ */
+export function botProblems(code, kitJs) {
+  const play = `(function () {
+"use strict";
+var game = (function () { "use strict";
+${code}
+return game; })();
+function rngOf(seed) { var a = seed >>> 0; return function () { a = (a + 0x6d2b79f5) >>> 0; var t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+var g = game({ mode: "dark", kit: GamesKit });
+if (typeof g.bot !== "function") return { problems: g.bot === undefined ? [] : ["bot must be a function: bot(state, rand) returns what to hold."] };
+var report = null, wins = 0;
+var seeds = [7, 2026];
+for (var q = 0; q < seeds.length; q++) {
+  var rng = rngOf(seeds[q]);
+  var s = g.start(rng, null);
+  var mem = {};
+  var n = 0;
+  while (n < ${LIMITS.botSteps} && !s.over) {
+    var want = g.bot(s, rng);
+    if (want !== undefined && want !== null && typeof want !== "object") return { problems: ["bot(state) must return an object such as { right: true, a: true } (step " + n + ")."] };
+    s = g.step(s, GamesKit.bot.input(mem, want), rng) || s;
+    n++;
+  }
+  if (!s.over) return { problems: ["the bot did not finish a game in ten minutes of play (seed " + seeds[q] + "): it stopped at score " + (Number(s.score) || 0) + (s.status ? ", '" + String(s.status).slice(0, 48) + "'" : "") + "."] };
+  if (s.won === true) wins++;
+  if (!report) report = { won: s.won === true, score: Number(s.score) || 0, steps: n };
+}
+report.wins = wins;
+report.seeds = seeds.length;
+return { problems: [], report: report };
+})()`;
+  try {
+    const ctx = vm.createContext({});
+    vm.runInContext(kitJs, ctx, { timeout: 1000 });
+    const r = vm.runInContext(play, ctx, { timeout: LIMITS.botMs });
+    return { problems: Array.from(r.problems || [], (m) => "game.js: " + m), report: r.report ? { ...r.report } : undefined };
+  } catch (e) {
+    const m = String((e && e.message) || e);
+    return { problems: ["game.js " + (/timed out/i.test(m) ? "took more than 10 seconds for its bot to play: a step or the bot is too slow." : "stopped while its bot played: " + m)] };
+  }
+}
+
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+/** The width and height of a PNG or WebP, or null when the bytes are not one. */
+export function pictureSize(name, data) {
+  const u16 = (o) => data[o] | (data[o + 1] << 8);
+  const u24 = (o) => data[o] | (data[o + 1] << 8) | (data[o + 2] << 16);
+  if (name.endsWith(".png")) {
+    if (data.length < 33 || PNG_SIG.some((b, i) => data[i] !== b)) return null;
+    return { w: ((data[16] << 24) | (data[17] << 16) | (data[18] << 8) | data[19]) >>> 0, h: ((data[20] << 24) | (data[21] << 16) | (data[22] << 8) | data[23]) >>> 0 };
+  }
+  if (name.endsWith(".webp")) {
+    const tag = (o) => String.fromCharCode(data[o], data[o + 1], data[o + 2], data[o + 3]);
+    if (data.length < 30 || tag(0) !== "RIFF" || tag(8) !== "WEBP") return null;
+    const kind = tag(12);
+    if (kind === "VP8X") return { w: u24(24) + 1, h: u24(27) + 1 };
+    if (kind === "VP8 ") return data[23] === 0x9d && data[24] === 0x01 && data[25] === 0x2a ? { w: u16(26) & 0x3fff, h: u16(28) & 0x3fff } : null;
+    if (kind === "VP8L") {
+      if (data[20] !== 0x2f) return null;
+      const bits = (data[21] | (data[22] << 8) | (data[23] << 16) | (data[24] << 24)) >>> 0;
+      return { w: (bits & 0x3fff) + 1, h: ((bits >>> 14) & 0x3fff) + 1 };
+    }
+  }
+  return null;
+}
+
+/** A picture's name in "image" shapes: its file name without the ending. */
+export const artName = (file) => file.replace(/\.(png|webp|svg)$/, "");
+
+/**
+ * The problems with a game's art folder: { "<file>": bytes (PNG, WebP) or text (SVG) }. Pictures are packed into the
+ * card, so they are few and small, and each is checked to be what its name says.
+ */
+export function artProblems(art = {}) {
+  const out = [];
+  const files = Object.keys(art).sort();
+  if (files.length > ART_LIMITS.files) out.push(`art/ holds ${files.length} pictures; at most ${ART_LIMITS.files}.`);
+  let total = 0;
+  const seen = new Set();
+  for (const f of files) {
+    const data = art[f];
+    if (!/^[a-z][a-z0-9-]{0,23}\.(png|webp|svg)$/.test(f)) {
+      out.push(`art/${f}: a picture is named with lowercase letters, digits and hyphens (24 at most) and ends in .png, .webp or .svg.`);
+      continue;
+    }
+    if (seen.has(artName(f))) out.push(`art/${f}: another picture has the same name before its ending.`);
+    seen.add(artName(f));
+    const size = typeof data === "string" ? Buffer.byteLength(data, "utf8") : data ? data.length : 0;
+    total += size;
+    if (size > ART_LIMITS.each) out.push(`art/${f} is ${size} bytes; at most ${ART_LIMITS.each}.`);
+    if (f.endsWith(".svg")) {
+      if (typeof data !== "string") out.push(`art/${f} is not text.`);
+      else out.push(...svgProblems(data).map((p) => p.replace(/^cover\.svg/, `art/${f}`)));
+      continue;
+    }
+    const dim = data && typeof data !== "string" ? pictureSize(f, data) : null;
+    if (!dim) out.push(`art/${f} is not a ${f.endsWith(".png") ? "PNG" : "WebP"} picture.`);
+    else if (dim.w < 1 || dim.h < 1 || dim.w > ART_LIMITS.side || dim.h > ART_LIMITS.side) out.push(`art/${f} is ${dim.w} by ${dim.h} pixels; at most ${ART_LIMITS.side} a side.`);
+  }
+  if (total > ART_LIMITS.total) out.push(`art/ is ${total} bytes in all; at most ${ART_LIMITS.total}. Pictures are packed into the card, so every byte is sent to every player.`);
+  return out;
+}
+
+/** A game's pictures as the bundle holds them: { name: a data: address }. Only for art that passed artProblems. */
+export function artData(art = {}) {
+  const out = {};
+  for (const f of Object.keys(art).sort()) {
+    const kind = f.endsWith(".svg") ? "svg+xml" : f.endsWith(".png") ? "png" : "webp";
+    out[artName(f)] = `data:image/${kind};base64,${Buffer.from(art[f], typeof art[f] === "string" ? "utf8" : undefined).toString("base64")}`;
+  }
+  return out;
+}
+
+/** Every problem with one game: { meta, code, cover, art } as read from its folder. */
+export function gameProblems({ folder, meta, code, cover, extra = [], art = {} }, kitJs, themes, layouts = LAYOUTS) {
   const out = [...metaProblems(meta, folder, themes, layouts), ...codeProblems(code)];
   if (cover === undefined || cover === null) out.push("cover.svg is missing: every game needs artwork (16:9, see docs/artwork.md).");
   else out.push(...svgProblems(cover));
-  for (const f of extra) out.push(`${f} is not part of a game folder (game.json, game.js, cover.svg, README.md).`);
-  if (!out.length) out.push(...playProblems(code, kitJs).problems);
+  for (const f of extra) out.push(`${f} is not part of a game folder (game.json, game.js, cover.svg, README.md, art/).`);
+  out.push(...artProblems(art));
+  if (!out.length) out.push(...playProblems(code, kitJs, LIMITS.playSteps, Object.keys(art).map(artName)).problems);
+  if (!out.length) out.push(...botProblems(code, kitJs).problems);
   return out;
 }
 

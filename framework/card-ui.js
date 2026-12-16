@@ -351,6 +351,7 @@
         best: state.best[g.id],
         onBest: function (b) { saveBest(g.id, b); },
         saved: loadSave(g.id),
+        art: g.images,
         onSave: function (d) { saveSave(g.id, d); },
         // On the website the page around the frame is the game's page: no way back inside the frame.
         onExit: D.single && D.host === "web" ? null : function () { state.view = "detail"; render(); },

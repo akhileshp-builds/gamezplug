@@ -12,6 +12,7 @@ function game(ctx) {
     action: "Jump",                  // the label of the "a" button (12 characters)
     help: "Left and right move, Jump jumps.",
     pointer: false,                  // true for a game that reads taps, drags or swipes on the board (below)
+    // bot: function (s, rand) {...}  // optional: a player written in code, for a demo and as proof (below)
     start: function (rand) {
       return { score: 0, over: false, x: 120 };
     },
@@ -110,10 +111,49 @@ step: function (s, input) {
 | `["poly", colour, x1, y1, x2, y2, x3, y3, ...]` | a filled polygon, three points or more |
 | `["line", x1, y1, x2, y2, colour, width]` | |
 | `["text", x, y, text, colour, size, align?]` | `align` is left, right or center (default); 60 characters |
+| `["glow", x, y, r, colour, strength?]` | a soft light: the colour at its heart, fading to nothing at `r`. `strength` is 0 to 1 |
+| `["grad", x, y, w, h, top, bottom, radius?]` | a box that fades from one colour at the top to another at the bottom: a sky, water, a panel |
+| `["image", name, x, y, w, h, alpha?, sx?, sy?, sw?, sh?]` | one of the game's own pictures ([below](#pictures)); with the last four, only that part of it |
 
 A colour is a hex colour (`#ffcf5a`, `#ffcf5a80`) or a theme colour by name: `bg`, `card`, `card2`, `line`, `fg`,
 `muted`, `a1`, `a2`, `ink`. Theme colours follow the player's light or dark mode; `ctx.mode` says which, for your own
-hex colours.
+hex colours. `kit.shape` builds every shape: `shape.glow(x, y, r, colour, strength)`, `shape.grad(x, y, w, h, top, bottom,
+radius)`, `shape.image(name, x, y, w, h, alpha, part)`.
+
+### Scenes: skies, light and weather
+
+`kit.scene` turns a few numbers into the background of a scene, the same on every replay:
+
+| Call | Gives |
+| --- | --- |
+| `scene.sky(w, h, top, bottom)` | A sky that fades from one colour to another |
+| `scene.stars(w, h, count, t, colour, seed)` | Stars that twinkle with the time `t` (120 at most) |
+| `scene.ridge(w, top, bottom, colour, scroll, { height, length, seed })` | A line of hills as one shape. Pass the camera's x times 0.2, 0.5 and 0.8 as `scroll` for three ridges and they move at three speeds: parallax |
+| `scene.rain(w, h, count, t, { colour, slant, length, speed, seed })` | Falling rain (150 lines at most) |
+| `scene.dark(w, h, amount, colour)` | Darkness over the board, 0 to 1: night, a cave, a storm |
+| `scene.light(x, y, r, colour, strength)` | A lamp, a fire, a moon: a halo with a brighter heart. Draw it after `scene.dark` and it lights the dark |
+
+### Pictures
+
+A game may bring pictures: painted backgrounds, characters, sprite sheets. Put them in `games/<id>/art/` and draw
+one by its file name without the ending:
+
+```js
+out.push(kit.shape.image("canyon", 0, 0, 240, 320));                              // art/canyon.webp, the whole board
+out.push(kit.shape.image("hero", s.x, s.y, 24, 24, 1, { x: 48 * s.frame, y: 0, w: 48, h: 48 })); // one frame of a sheet
+```
+
+- Pictures are `.webp`, `.png` or `.svg`: at most 12, each at most 80,000 bytes and 1,024 pixels a side, 240,000
+  bytes together. They are packed into the card, so every byte goes to every player, and there is still no network.
+- The game never sees a picture, only its name. The runtime decodes it and paints it; a name with no file is refused
+  by the checker. A picture that has not finished decoding is skipped for that frame, so put a `grad` or a `rect`
+  under a background.
+- Draw pictures for one size and both modes, or bring two (`sky-dark`, `sky-light`) and pick by `ctx.mode`.
+- **Pre-rendering.** `npm run art -- <id>` draws every `artwork/<id>/<name>.svg` once, in a headless browser, and
+  writes `games/<id>/art/<name>.webp`. The source may use everything SVG has (gradients, blurs, lighting filters,
+  noise), which the shapes above cannot do; only the finished picture ships. It needs Playwright on your machine.
+- Everything in a picture must be your own work or licensed for reuse, like the cover. A maintainer looks at every
+  picture before it is merged.
 
 ## The kit
 
@@ -125,7 +165,7 @@ countdowns (`timer(s, key, seconds)`, `tick(s, key)`, `secondsLeft(s, key)`), an
 (above), and five larger parts, each with its own section below: `physics` and `tiles` (platformers and top-down
 games), `pixel` (sprites written as text), `rules` (grid puzzles as rewrite rules), `story` (interactive fiction)
 and `d3` (3D). Smaller parts, in the table below: `music`, `tween`, `path`, `cells`, `think`, `cards`, `balls`
-and `ui`. `kit.version` is 2.3.
+and `ui`. `kit.version` is 2.4.
 
 | Part | For | What it gives |
 | --- | --- | --- |
@@ -206,6 +246,10 @@ a bass line and a third voice (256 notes each). Options: `tempo` (40 to 240 beat
 `kit.music(s, null)` stops it. The sound button turns music off with the sounds, and it stops when the game is paused
 or over. Keep it quiet (a `volume` near 0.3) and write your own tune: a melody from a film or another game is someone
 else's work.
+
+**Drums and voices.** In a tune, `kick`, `snare` and `hat` are drum hits (`"kick hat snare hat"`, with `:beats` as
+for notes), and a voice that starts with `~square` (or `~sine`, `~sawtooth`, `~triangle`) plays in that wave whatever
+the tune's own is: `kit.music(s, ["~square E4 G4 A4:2", "~triangle A2:4", "kick hat snare hat"])`.
 
 ## Platformers: bodies, tile maps and sprites
 
@@ -363,6 +407,29 @@ return [["rect", 0, 0, 240, 320, "#141a2e"]].concat(faces);
 
 Start from the 3D template: `npm run new -- my-game --template 3d`. [Canyon Glide](../games/canyon-glide/) is a full
 example.
+
+## A bot: the game plays itself
+
+A game may return one more function, `bot(state, rand)`: a player written in code. It returns what it wants to hold
+on this step, and the runtime turns that into the same input a person gives (`kit.bot.input`):
+
+```js
+bot: function (s) {
+  var want = { right: s.player.x < s.door.x };        // hold a direction
+  if (s.gapAhead && s.player.onGround) want.a = true;  // press the action key
+  return want;                                         // also: pointer: { x, y, down: true } for taps and drags
+}
+```
+
+- **A demo.** A game with a bot gets a "Watch a demo" button next to Play. The demo keeps no score and no save,
+  and any key or tap hands the game back.
+- **Proof.** The checker lets the bot play from a fresh start on two seeds, and a bot that does not finish a game
+  (`over`) within ten minutes of game time is refused. `npm run check` prints how it did: "its bot wins with 7470 in
+  5387 steps". For a game that can be won, write the bot to win: it is the proof that every level can be finished.
+- A key held is one `hit`, as for a person. To press again and again, let it go between presses, or use
+  `kit.bot.pulse(s, want)`, which gives `want` on every other step.
+- The bot reads the state and may keep notes in it (`s.botPlan`), but must not change the game. It gets no more
+  than a player sees and no other controls. It runs inside the same limits as the game.
 
 ## What a game may not do
 

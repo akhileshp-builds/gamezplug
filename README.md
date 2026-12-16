@@ -42,12 +42,14 @@ is the full contract. 3D games work the same way: `ctx.kit.d3` renders a scene o
 The kit also speaks the language of engines you may know, as plain data a chat can run safely: bodies and tile maps
 in the manner of Phaser's Arcade Physics (`kit.physics`, `kit.tiles`), sprites written as text as in PICO-8
 (`kit.pixel`), grid puzzles as PuzzleScript-style rules (`kit.rules`) and interactive stories in a subset of Ink
-(`kit.story`). A game can read taps, drags and swipes (`pointer: true`). Kit 2.3 adds saved progress (`state.save`), music, tweens, pathfinding, an opponent for board games (`kit.think`), cards, bouncing balls and on-board buttons. Templates: `platformer`, `rules`, `story`, `board`.
+(`kit.story`). A game can read taps, drags and swipes (`pointer: true`). Kit 2.3 adds saved progress (`state.save`), music, tweens, pathfinding, an opponent for board games (`kit.think`), cards, bouncing balls and on-board buttons. Kit 2.4 adds pictures (a game's own `art/` folder, pre-rendered with `npm run art`), glows, gradients, skies, rain and light (`kit.scene`), drums, and bots: a game can play itself, as a demo for players and as proof to the checker that it can be finished. Templates: `platformer`, `rules`, `story`, `board`.
 
 ## What is here
 
 ```
 games/<id>/          one folder per game: game.json (metadata), game.js (the game), cover.svg (artwork), README.md
+                     and, if it has pictures, art/ (.webp, .png, .svg)
+artwork/<id>/        optional SVG sources that `npm run art -- <id>` pre-renders into games/<id>/art/
 templates/           starter games: arcade (catch things, every HUD component), grid (a tile puzzle), 3d (a lane runner),
                      platformer (bodies, a tile map, sprites), rules (a pushing puzzle as rules), story (interactive fiction)
                      and board (three in a row against an opponent that thinks ahead)

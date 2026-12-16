@@ -140,12 +140,21 @@ export function layoutJs(layouts = [], games = null) {
     .join("\n");
 }
 
+/** A game's pictures for the card: only data: addresses of PNG, WebP and SVG, under plain names. */
+function artOf(images) {
+  const out = {};
+  for (const [name, src] of Object.entries(images && typeof images === "object" ? images : {})) {
+    if (/^[a-z][a-z0-9-]{0,23}$/.test(name) && typeof src === "string" && /^data:image\/(png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(src)) out[name] = src;
+  }
+  return out;
+}
+
 /** The catalog as the card reads it: no code, covers as data: addresses. */
 export function cardData(bundle, opts = {}) {
   const games = (opts.games ?? bundle.games).map((g) => ({
     id: g.id, name: g.name, summary: g.summary, description: g.description, category: g.category, tags: g.tags,
     author: { name: g.author.name }, version: g.version, instructions: g.instructions, theme: g.theme, layout: g.layout,
-    minutes: g.minutes, cover: g.cover, alt: g.art?.alt ?? `${g.name} cover art`,
+    minutes: g.minutes, cover: g.cover, alt: g.art?.alt ?? `${g.name} cover art`, images: artOf(g.images),
   }));
   const ids = new Set(games.map((g) => g.id));
   return {

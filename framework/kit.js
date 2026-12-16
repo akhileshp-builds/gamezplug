@@ -79,6 +79,22 @@
     circle: function (x, y, r, colour) {
       return ["circle", x, y, r, colour];
     },
+    /** A soft light: the colour at its heart fading to nothing at r. `strength` is 0 to 1. */
+    glow: function (x, y, r, colour, strength) {
+      return ["glow", x, y, r, colour, strength === undefined ? 1 : strength];
+    },
+    /** A rect that fades from one colour at the top to another at the bottom. */
+    grad: function (x, y, w, h, top, bottom, radius) {
+      return radius ? ["grad", x, y, w, h, top, bottom, radius] : ["grad", x, y, w, h, top, bottom];
+    },
+    /**
+     * A picture from the game's art folder, by its file name without the ending. `alpha` is 0 to 1. With a `part`
+     * ({ x, y, w, h } in the picture's own pixels) only that piece is drawn: a frame of a sprite sheet.
+     */
+    image: function (name, x, y, w, h, alpha, part) {
+      var out = ["image", String(name), x, y, w, h, alpha === undefined ? 1 : alpha];
+      return part ? out.concat([part.x, part.y, part.w, part.h]) : out;
+    },
     line: function (x1, y1, x2, y2, colour, width) {
       return ["line", x1, y1, x2, y2, colour, width || 1];
     },
@@ -1371,9 +1387,12 @@
   var WAVES = ["triangle", "square", "sawtooth", "sine"];
   // "C4 E4 G4:2 -" as [[hertz, beats], ...]: a note is a letter, an optional # or b, an octave from 1 to 7 and an
   // optional :beats; "-" is a rest. Anything else is left out.
+  var DRUMS = { kick: -1, snare: -2, hat: -3 };
   function voiceOf(text) {
     var out = [];
-    String(text).trim().split(/\s+/).slice(0, 256).forEach(function (tok) {
+    String(text).trim().split(/\s+/).slice(0, 257).forEach(function (tok) {
+      var drum = /^(kick|snare|hat)(?::(\d+(?:\.\d+)?))?$/.exec(tok);
+      if (drum) return out.push([DRUMS[drum[1]], clamp(Number(drum[2]) || 1, 0.25, 16)]);
       var m = /^([A-Ga-g])([#b]?)([1-7])(?::(\d+(?:\.\d+)?))?$/.exec(tok);
       var rest = /^-(?::(\d+(?:\.\d+)?))?$/.exec(tok);
       if (m) {
@@ -1398,7 +1417,12 @@
     }
     var key = JSON.stringify([tune, o.tempo, o.wave, o.volume, o.loop]);
     if (e.music && e.music.key === key) return s;
-    e.music = { key: key, n: ++e.n, voices: voices, tempo: clamp(Number(o.tempo) || 120, 40, 240), wave: WAVES.indexOf(o.wave) >= 0 ? o.wave : "triangle", volume: o.volume === undefined ? 0.5 : clamp(Number(o.volume) || 0, 0, 1), loop: o.loop !== false };
+    // A voice that starts with ~square (or another wave) plays in that wave, whatever the tune's own is.
+    var waves = (Array.isArray(tune) ? tune : [tune]).slice(0, 3).filter(function (v) { return voiceOf(v).length > 0; }).map(function (v) {
+      var m = /^\s*~([a-z]+)\s/.exec(String(v));
+      return m && WAVES.indexOf(m[1]) >= 0 ? m[1] : "";
+    });
+    e.music = { key: key, n: ++e.n, voices: voices, waves: waves, tempo: clamp(Number(o.tempo) || 120, 40, 240), wave: WAVES.indexOf(o.wave) >= 0 ? o.wave : "triangle", volume: o.volume === undefined ? 0.5 : clamp(Number(o.volume) || 0, 0, 1), loop: o.loop !== false };
     return s;
   }
 
@@ -1883,8 +1907,126 @@
   }
   var tween = Object.freeze({ to: tweenTo, step: tweenStep, at: tweenAt, done: tweenDone, clear: tweenClear });
 
+  // ---- Scenes: skies, light and weather from a few shapes ----
+
+  /** A hex colour as six digits, or null for a theme colour. */
+  function hex6(c) {
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(c));
+    return m ? "#" + (m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1]) : null;
+  }
+  /** A sky: a rect that fades from one colour at the top to another at the bottom. */
+  function sceneSky(w, h, top, bottom) {
+    return ["grad", 0, 0, w, h, top, bottom];
+  }
+  /** `count` stars over w by h that twinkle with the time t (in steps). The same stars for the same seed. */
+  function sceneStars(w, h, count, t, colour, seed) {
+    var out = [];
+    seed = Number(seed) || 1;
+    count = clamp(Math.floor(Number(count) || 0), 0, 120);
+    for (var i = 0; i < count; i++) {
+      var tw = 0.5 + 0.5 * Math.sin((Number(t) || 0) / 30 + hash(seed + i * 3.1) * 40);
+      out.push(["circle", Math.round(hash(seed + i) * w * 10) / 10, Math.round(hash(seed + i + 0.5) * h * 10) / 10, 0.4 + hash(seed + i * 7.7) * 0.9 * (0.6 + 0.4 * tw), fade(colour || "#ffffff", 0.35 + 0.65 * tw)]);
+    }
+    return out;
+  }
+  /**
+   * A ridge of hills as one shape, w wide, its top around `top` and its foot at `bottom`. `scroll` moves it sideways:
+   * pass the camera's x times a factor below 1 and far hills move slower than near ones. Options: height (how tall
+   * the hills are, 20), length (of a hill, 80), seed, step (the width of a segment, 8).
+   */
+  function sceneRidge(w, top, bottom, colour, scroll, o) {
+    o = o || {};
+    var amp = Number(o.height) || 20;
+    var len = Math.max(8, Number(o.length) || 80);
+    var seed = Number(o.seed) || 1;
+    var step = clamp(Number(o.step) || 8, 2, 64);
+    var pts = [0, bottom];
+    for (var x = 0; x <= w + step; x += step) {
+      var u = (x + (Number(scroll) || 0)) / len;
+      var y = Math.sin(u * 1.0 + seed * 1.7) * 0.5 + Math.sin(u * 2.3 + seed * 4.1) * 0.3 + Math.sin(u * 4.7 + seed * 9.3) * 0.2;
+      pts.push(Math.min(x, w), Math.round((top + amp * 0.5 - y * amp * 0.5) * 10) / 10);
+    }
+    pts.push(w, bottom);
+    return ["poly", colour].concat(pts);
+  }
+  /** Rain as short lines that fall with the time t. Options: colour, slant (pixels sideways per fall, -3), length (7), speed (6), seed. */
+  function sceneRain(w, h, count, t, o) {
+    o = o || {};
+    var out = [];
+    var seed = Number(o.seed) || 1;
+    var slant = o.slant === undefined ? -3 : Number(o.slant) || 0;
+    var len = Number(o.length) || 7;
+    var speed = Number(o.speed) || 6;
+    count = clamp(Math.floor(Number(count) || 0), 0, 150);
+    for (var i = 0; i < count; i++) {
+      var fall = ((Number(t) || 0) * speed * (0.7 + hash(seed + i * 2.3) * 0.6) + hash(seed + i) * (h + 40)) % (h + 40);
+      var x = (hash(seed + i * 5.9) * (w + 40) + (fall / len) * slant) % (w + 40) - 20;
+      if (x < -20) x += w + 40;
+      var y = fall - 20;
+      out.push(["line", Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round((x + slant) * 10) / 10, Math.round((y + len) * 10) / 10, o.colour || "#9fb6d480", 1]);
+    }
+    return out;
+  }
+  /** A light: a soft halo with a brighter heart. `strength` is 0 to 1. For lamps, fires, moons and magic. */
+  function sceneLight(x, y, r, colour, strength) {
+    strength = strength === undefined ? 0.8 : clamp(Number(strength) || 0, 0, 1);
+    return [["glow", x, y, r, colour, strength * 0.55], ["glow", x, y, r * 0.45, colour, strength]];
+  }
+  /** Darkness over the whole board, `amount` from 0 to 1: draw it before the lights. */
+  function sceneDark(w, h, amount, colour) {
+    return ["rect", 0, 0, w, h, fade(hex6(colour) || "#000814", clamp(Number(amount) || 0, 0, 1))];
+  }
+  var scene = Object.freeze({ sky: sceneSky, stars: sceneStars, ridge: sceneRidge, rain: sceneRain, light: sceneLight, dark: sceneDark });
+
+  // ---- Bots: a player written in code, for demos and for proof that a game can be finished ----
+
+  var BOT_KEYS = ["left", "right", "up", "down", "a"];
+  /**
+   * Turns what a bot wants to hold into the input a step gets, the way a person's fingers would: a key that goes
+   * down is a hit once, and a pointer that goes down, moves and comes up gives hit, fromX, fromY and up. `memory` is
+   * an object kept between steps (start it as {}); `want` is { left, right, up, down, a, pointer: { x, y, down } }.
+   * The runtime and the checker call this for a game's bot(state); a test can too.
+   */
+  function botInput(memory, want) {
+    want = want && typeof want === "object" ? want : {};
+    if (!memory.held) {
+      memory.held = { left: false, right: false, up: false, down: false, a: false };
+      memory.ptr = { x: 0, y: 0, down: false, fromX: 0, fromY: 0 };
+    }
+    var out = { hit: {} };
+    BOT_KEYS.forEach(function (k) {
+      var on = want[k] === true;
+      out[k] = on;
+      out.hit[k] = on && !memory.held[k];
+      memory.held[k] = on;
+    });
+    var p = want.pointer && typeof want.pointer === "object" ? want.pointer : null;
+    var q = memory.ptr;
+    var was = q.down;
+    if (p) {
+      q.x = Number(p.x) || 0;
+      q.y = Number(p.y) || 0;
+    }
+    q.down = Boolean(p && p.down === true);
+    if (q.down && !was) {
+      q.fromX = q.x;
+      q.fromY = q.y;
+    }
+    out.pointer = { x: q.x, y: q.y, down: q.down, hit: q.down && !was, up: was && !q.down, fromX: q.fromX, fromY: q.fromY };
+    return out;
+  }
+  /**
+   * For a bot that wants to press, not hold: gives `want` on one step and nothing on the next, so every press is a
+   * new hit. It counts in state.botBeat, which the game must leave alone.
+   */
+  function botPulse(s, want) {
+    s.botBeat = (Number(s.botBeat) || 0) + 1;
+    return s.botBeat % 2 === 1 ? want : {};
+  }
+  var bot = Object.freeze({ input: botInput, pulse: botPulse, keys: BOT_KEYS.slice() });
+
   var kit = {
-    version: 2.3,
+    version: 2.4,
     fx: fx,
     sfx: sfx,
     pointer: pointer,
@@ -1895,6 +2037,8 @@
     rules: rules,
     story: story,
     music: music,
+    scene: scene,
+    bot: bot,
     tween: tween,
     path: path,
     cells: cells,

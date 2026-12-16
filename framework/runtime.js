@@ -68,7 +68,20 @@
   }
 
   /** What draw(state) returned, as SVG markup: the first frame, the pictures and the checker. */
-  function svg(list) {
+  var ART = /^data:image\/(?:png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+  var gradIds = 0;
+  /** A colour with no opacity at all, for the far end of a glow. */
+  function clearOf(f) {
+    var m = /^#([0-9a-f]{3,8})$/i.exec(f);
+    if (!m || m[1].length === 5 || m[1].length === 7) return "rgba(0,0,0,0)";
+    var x = m[1].length <= 4 ? m[1].slice(0, 3).replace(/./g, "$&$&") : m[1].slice(0, 6);
+    return "#" + x + "00";
+  }
+  function unit(v, dflt) {
+    var n = Number(v);
+    return isFinite(n) ? Math.min(1, Math.max(0, n)) : dflt;
+  }
+  function svg(list, art) {
     var out = "";
     (Array.isArray(list) ? list : []).slice(0, MAX_SHAPES).forEach(function (c) {
       if (!Array.isArray(c)) return;
@@ -77,6 +90,14 @@
         out += '<rect x="' + num(c[1]) + '" y="' + num(c[2]) + '" width="' + Math.max(0, num(c[3])) + '" height="' + Math.max(0, num(c[4])) + '"' + (c[6] ? ' rx="' + num(c[6]) + '"' : "") + ' style="fill:' + f + '"/>';
       } else if (c[0] === "circle" && (f = colour(c[4]))) {
         out += '<circle cx="' + num(c[1]) + '" cy="' + num(c[2]) + '" r="' + Math.max(0, num(c[3])) + '" style="fill:' + f + '"/>';
+      } else if (c[0] === "glow" && (f = colour(c[4]))) {
+        var gid = "g-glow-" + ++gradIds;
+        out += '<radialGradient id="' + gid + '"><stop offset="0" style="stop-color:' + f + '"/><stop offset="1" style="stop-color:' + f + ';stop-opacity:0"/></radialGradient><circle cx="' + num(c[1]) + '" cy="' + num(c[2]) + '" r="' + Math.max(0, num(c[3])) + '" style="fill:url(#' + gid + ");opacity:" + unit(c[5], 1) + '"/>';
+      } else if (c[0] === "grad" && (f = colour(c[5])) && colour(c[6])) {
+        var lid = "g-grad-" + ++gradIds;
+        out += '<linearGradient id="' + lid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:' + f + '"/><stop offset="1" style="stop-color:' + colour(c[6]) + '"/></linearGradient><rect x="' + num(c[1]) + '" y="' + num(c[2]) + '" width="' + Math.max(0, num(c[3])) + '" height="' + Math.max(0, num(c[4])) + '"' + (c[7] ? ' rx="' + num(c[7]) + '"' : "") + ' style="fill:url(#' + lid + ')"/>';
+      } else if (c[0] === "image" && art && typeof art[c[1]] === "string" && ART.test(art[c[1]]) && c.length < 11) {
+        out += '<image href="' + art[c[1]] + '" x="' + num(c[2]) + '" y="' + num(c[3]) + '" width="' + Math.max(0, num(c[4])) + '" height="' + Math.max(0, num(c[5])) + '" preserveAspectRatio="none" style="opacity:' + unit(c[6], 1) + '"/>';
       } else if (c[0] === "poly" && (f = colour(c[1]))) {
         var pts = c.slice(2).map(num);
         if (pts.length < 6) return;
@@ -147,6 +168,12 @@
     win: [["triangle", 523, 523, 0, 0.13, 0.45], ["triangle", 659, 659, 0.12, 0.13, 0.45], ["triangle", 784, 784, 0.24, 0.13, 0.45], ["triangle", 1047, 1047, 0.36, 0.4, 0.45]],
     lose: [["triangle", 392, 370, 0, 0.18, 0.45], ["triangle", 330, 311, 0.17, 0.18, 0.45], ["triangle", 262, 196, 0.34, 0.45, 0.45]],
   };
+  // The drums of a tune (kit.music: kick, snare, hat). Not sounds a game can ask for by name.
+  var DRUMS = {
+    "-1": [["sine", 150, 45, 0, 0.14, 0.7]],
+    "-2": [["noise", 2400, 900, 0, 0.11, 0.4], ["triangle", 220, 140, 0, 0.07, 0.25]],
+    "-3": [["noise", 9000, 7000, 0, 0.04, 0.16]],
+  };
   var SOUND_KEY = "gamezplug-sound";
   var audio = null; // { ctx, out, noise }: one for the page, made after the player's first press
 
@@ -188,14 +215,14 @@
       audio = null;
     }
   }
-  function playSound(name, pitch) {
-    var notes = Object.prototype.hasOwnProperty.call(NOTES, name) ? NOTES[name] : null;
+  function playSound(name, pitch, at, drum) {
+    var notes = drum ? DRUMS[drum] : Object.prototype.hasOwnProperty.call(NOTES, name) ? NOTES[name] : null;
     if (!audio || !notes || audio.ctx.state !== "running") return;
     pitch = Math.min(2, Math.max(0.5, Number(pitch) || 1));
     try {
       var ctx = audio.ctx;
       notes.forEach(function (n) {
-        var t = ctx.currentTime + n[3];
+        var t = (at || ctx.currentTime) + n[3];
         var src;
         var last;
         if (n[0] === "noise") {
@@ -250,7 +277,8 @@
   /**
    * A playable game in `el`. Options: factory (the game function), name, mode ("dark" or "light"), best (a starting
    * best score), onBest(score), onExit() (shows a Back button), onEnd({ score, best, won }), autoplay,
-   * saved (what the game kept the last time, given to start) and onSave(data) (called when state.save changes).
+   * saved (what the game kept the last time, given to start), onSave(data) (called when state.save changes) and art
+   * (the game's pictures, { name: a data: address }).
    */
   function player(el, o) {
     o = o || {};
@@ -263,6 +291,16 @@
     var best = Number(o.best) || 0;
     // What the game asked to keep (state.save): small plain data, handed back to start(rand, saved) the next time.
     var saved = plain(o.saved);
+    // The game's pictures, decoded once. A game names them in "image" shapes and never sees them.
+    var artSrc = {};
+    var art = {};
+    Object.keys(o.art && typeof o.art === "object" ? o.art : {}).slice(0, 16).forEach(function (name) {
+      if (typeof o.art[name] !== "string" || !ART.test(o.art[name]) || typeof root.Image !== "function") return;
+      artSrc[name] = o.art[name];
+      art[name] = new root.Image();
+      art[name].src = o.art[name];
+    });
+    var hasBot = typeof g.bot === "function";
     var first;
     try {
       first = g.start(seeded(1), plain(saved));
@@ -282,8 +320,8 @@
       '<div class="g-status" aria-live="polite">' + h(first && first.status ? String(first.status).slice(0, 48) : "") + "</div>" +
       '<div class="g-progress-slot">' + progress(first) + "</div>" +
       '<div class="g-stage" tabindex="0" style="aspect-ratio:' + aspect + ";width:min(100%, calc(var(--g-max-h, 560px) * " + g.width + " / " + g.height + '))" aria-label="' + h(o.name || "Game") + ': arrow keys or WASD to move' + (g.controls.indexOf("a") >= 0 ? ", space for " + h(g.action) : "") + (g.pointer ? ", tap or drag on the board" : "") + ', P to pause">' +
-      '<svg class="g-frame" viewBox="0 0 ' + g.width + " " + g.height + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + safeFrame(g, first) + "</svg>" +
-      '<div class="g-over" data-g="over"><p class="g-final"></p><button class="g-btn g-primary" data-g="play">' + ICON.play + "<span>Play</span></button>" + (g.help ? '<p class="g-help">' + h(g.help) + "</p>" : "") + "</div>" +
+      '<svg class="g-frame" viewBox="0 0 ' + g.width + " " + g.height + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + safeFrame(g, first, artSrc) + "</svg>" +
+      '<div class="g-over" data-g="over"><p class="g-final"></p><button class="g-btn g-primary" data-g="play">' + ICON.play + "<span>Play</span></button>" + (hasBot ? '<button class="g-btn g-watch" data-g="watch">Watch a demo</button>' : "") + (g.help ? '<p class="g-help">' + h(g.help) + "</p>" : "") + "</div>" +
       "</div>" +
       (g.controls.length
         ? '<div class="g-pad" aria-label="Controls">' +
@@ -360,7 +398,8 @@
           var note = v[tune.pos[i]++];
           var len = Math.min(16, Math.max(0.25, Number(note && note[1]) || 1)) * beat;
           var hz = Number(note && note[0]) || 0;
-          if (hz >= 20 && hz <= 4200 && loud > 0) tone(wave, hz, tune.at[i], len * 0.92, loud);
+          if (hz >= 20 && hz <= 4200 && loud > 0) tone(m.waves && TUNE_WAVES[m.waves[i]] === 1 ? m.waves[i] : wave, hz, tune.at[i], len * 0.92, loud);
+          else if ((hz === -1 || hz === -2 || hz === -3) && loud > 0) playSound("", 1, tune.at[i], String(hz));
           tune.at[i] += len;
         }
       });
@@ -408,6 +447,7 @@
       var k = KEYS[e.key];
       if (!k) return;
       e.preventDefault();
+      if (run && run.demo) return endDemo();
       if (!run && k === "a" && !e.repeat) return begin();
       press(k, true);
     }
@@ -423,6 +463,10 @@
     stage.addEventListener("keydown", onKeyDown);
     stage.addEventListener("keyup", onKeyUp);
     stage.addEventListener("blur", release);
+    // A press on the board while the demo plays hands the game back.
+    stage.addEventListener("pointerdown", function (e) {
+      if (run && run.demo && !(e.target && e.target.closest && e.target.closest("[data-g]"))) endDemo();
+    });
     if (g.pointer) {
       var place = function (e) {
         var r = (stage.querySelector("canvas") || stage).getBoundingClientRect();
@@ -438,7 +482,7 @@
       };
       stage.addEventListener("pointerdown", function (e) {
         // Before the game starts and after it ends, the press belongs to the Play button over the board.
-        if (!run || run.paused || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+        if (!run || run.demo || run.paused || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
         if (e.target && e.target.closest && e.target.closest("[data-g]")) return;
         e.preventDefault();
         if (stage.setPointerCapture) {
@@ -481,6 +525,7 @@
             /* not captured */
           }
         }
+        if (run && run.demo) return endDemo();
         if (!run && k === "a") return begin();
         press(k, true);
         b.classList.add("on");
@@ -498,6 +543,7 @@
       if (!t) return;
       var what = t.getAttribute("data-g");
       if (what === "play" || what === "restart") begin();
+      else if (what === "watch") begin(true);
       else if (what === "pause") setPaused(!(run && run.paused));
       else if (what === "sound") {
         setSound(!sound);
@@ -521,14 +567,21 @@
       over.querySelector(".g-final").textContent = note;
       over.querySelector("[data-g=play] span").textContent = "Play again";
     }
+    /** The demo (the game's own bot playing) stops and the board waits for the player. */
+    function endDemo(note) {
+      stop();
+      finish(note || "That was a demo");
+      over.querySelector("[data-g=play] span").textContent = "Play";
+    }
     function fail(e) {
       stop();
       if (root.console) console.error("[game] " + (o.name || ""), e);
       finish("This game stopped working.");
     }
 
-    function begin() {
+    function begin(asDemo) {
       if (dead) return;
+      var demo = asDemo === true && hasBot;
       stop();
       if (sound) wakeAudio();
       var canvas = stage.querySelector("canvas");
@@ -572,6 +625,36 @@
             c2.beginPath();
             c2.arc(num(c[1]), num(c[2]), Math.max(0, num(c[3])), 0, Math.PI * 2);
             c2.fill();
+          } else if (c[0] === "glow" && (f = col(c[4]))) {
+            var gx = num(c[1]), gy = num(c[2]), gr = Math.max(0.01, num(c[3]));
+            var rg = c2.createRadialGradient(gx, gy, 0, gx, gy, gr);
+            rg.addColorStop(0, f);
+            rg.addColorStop(1, clearOf(f));
+            c2.globalAlpha = unit(c[5], 1);
+            c2.fillStyle = rg;
+            c2.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
+            c2.globalAlpha = 1;
+          } else if (c[0] === "grad" && (f = col(c[5])) && col(c[6])) {
+            var lg = c2.createLinearGradient(0, num(c[2]), 0, num(c[2]) + Math.max(0.01, num(c[4])));
+            lg.addColorStop(0, f);
+            lg.addColorStop(1, col(c[6]));
+            c2.fillStyle = lg;
+            if (c[7] && c2.roundRect) {
+              c2.beginPath();
+              c2.roundRect(num(c[1]), num(c[2]), Math.max(0, num(c[3])), Math.max(0, num(c[4])), num(c[7]));
+              c2.fill();
+            } else c2.fillRect(num(c[1]), num(c[2]), Math.max(0, num(c[3])), Math.max(0, num(c[4])));
+          } else if (c[0] === "image") {
+            var im = Object.prototype.hasOwnProperty.call(art, c[1]) ? art[c[1]] : null;
+            if (!im || !im.complete || !im.naturalWidth) return;
+            c2.globalAlpha = unit(c[6], 1);
+            try {
+              if (c.length >= 11) c2.drawImage(im, num(c[7]), num(c[8]), Math.max(1, num(c[9])), Math.max(1, num(c[10])), num(c[2]), num(c[3]), Math.max(0, num(c[4])), Math.max(0, num(c[5])));
+              else c2.drawImage(im, num(c[2]), num(c[3]), Math.max(0, num(c[4])), Math.max(0, num(c[5])));
+            } catch (err) {
+              /* a picture that cannot be drawn is left out */
+            }
+            c2.globalAlpha = 1;
           } else if (c[0] === "poly" && (f = col(c[1])) && c.length >= 8) {
             c2.fillStyle = f;
             c2.beginPath();
@@ -599,11 +682,11 @@
       var rand = seeded((Date.now() ^ (Math.random() * 4294967296)) >>> 0);
       var gs;
       try {
-        gs = g.start(rand, plain(saved));
+        gs = g.start(rand, demo ? null : plain(saved));
       } catch (e) {
         return fail(e);
       }
-      run = { on: true, paused: false, raf: 0, last: 0, acc: 0, slow: 0, status: "", shown: "", prog: "", heard: 0, kept: "", frames: 0 };
+      run = { on: true, paused: false, raf: 0, last: 0, acc: 0, slow: 0, status: "", shown: "", prog: "", heard: 0, kept: "", frames: 0, demo: demo, mem: {} };
       var me = run;
       pauseBtn.hidden = false;
       setPaused(false);
@@ -616,6 +699,7 @@
           me.shown = t;
         }
         var st = gs && gs.status ? String(gs.status).slice(0, 48) : "";
+        if (me.demo) st = st ? "Demo · " + st : "Demo · press a key to play";
         if (st !== me.status && !me.paused) statusEl.textContent = st;
         me.status = st;
         var p = progress(gs);
@@ -639,7 +723,9 @@
         var t0 = Date.now();
         try {
           while (me.acc >= STEP && n < 5) {
-            gs = g.step(gs, { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, hit: { left: hit.left, right: hit.right, up: hit.up, down: hit.down, a: hit.a }, pointer: { x: ptr.x, y: ptr.y, down: ptr.down, hit: ptr.hit, up: ptr.up, fromX: ptr.fromX, fromY: ptr.fromY } }, rand) || gs;
+            // In a demo the game's own bot holds the controls, through the same input a person gives.
+            var input = me.demo ? kit.bot.input(me.mem, g.bot(gs, rand)) : { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, hit: { left: hit.left, right: hit.right, up: hit.up, down: hit.down, a: hit.a }, pointer: { x: ptr.x, y: ptr.y, down: ptr.down, hit: ptr.hit, up: ptr.up, fromX: ptr.fromX, fromY: ptr.fromY } };
+            gs = g.step(gs, input, rand) || gs;
             hit.left = hit.right = hit.up = hit.down = hit.a = false;
             ptr.hit = ptr.up = false;
             playNew(gs, me);
@@ -649,7 +735,7 @@
           }
           if (n === 5) me.acc = 0;
           playMusic(gs);
-          if (++me.frames % 30 === 0 || (gs && gs.over)) keep(gs, me);
+          if (!me.demo && (++me.frames % 30 === 0 || (gs && gs.over))) keep(gs, me);
           paint(g.draw(gs), calm || !kit || !kit.fx ? null : kit.fx.shift(gs));
         } catch (e) {
           return fail(e);
@@ -658,6 +744,10 @@
         me.slow = Date.now() - t0 > 100 ? me.slow + 1 : 0;
         if (me.slow > 30) return fail(new Error("too slow"));
         var score = num(gs && gs.score);
+        if (gs && gs.over && me.demo) {
+          draw();
+          return endDemo("That was a demo · " + score);
+        }
         if (gs && gs.over) {
           if (score > best) {
             best = score;
@@ -709,13 +799,13 @@
     }
   }
 
-  function safeFrame(g, s) {
+  function safeFrame(g, s, art) {
     try {
-      return svg(g.draw(s));
+      return svg(g.draw(s), art);
     } catch (e) {
       return "";
     }
   }
 
-  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, sounds: Object.keys(NOTES), saveMax: SAVE_MAX, version: 2.3 };
+  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, sounds: Object.keys(NOTES), saveMax: SAVE_MAX, version: 2.4 };
 })(typeof globalThis !== "undefined" ? globalThis : this);

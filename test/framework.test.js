@@ -46,7 +46,7 @@ test("a game that never ends a step is stopped", () => {
 });
 
 test("a game that draws something unknown is refused", () => {
-  const bad = ok(`return { width: 100, height: 100, start: function () { return { score: 0 }; }, step: function (s) { return s; }, draw: function () { return [["image", "x"]]; } };`);
+  const bad = ok(`return { width: 100, height: 100, start: function () { return { score: 0 }; }, step: function (s) { return s; }, draw: function () { return [["video", "x"]]; } };`);
   assert.match(playProblems(bad, kitJs).problems[0], /not one of rect/);
 });
 
@@ -352,8 +352,8 @@ test("sounds are numbered, capped, known to the runtime and nothing else", async
   vm.runInContext(fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8"), box);
   const { GamesKit: kit, GamesRuntime: rt } = box;
   assert.deepEqual([...kit.sounds].sort(), [...rt.sounds].sort());
-  assert.equal(kit.version, 2.3);
-  assert.equal(rt.version, 2.3);
+  assert.equal(kit.version, 2.4);
+  assert.equal(rt.version, 2.4);
   const s = {};
   kit.sfx(s, "no-such-sound");
   assert.equal(s.effects, undefined);
@@ -672,7 +672,7 @@ test("a game's save is checked: plain, small, and start must take it back", () =
 test("the runtime hands a save to start and reports a new one; the card keeps it", async () => {
   const fs = await import("node:fs");
   const rt = fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8");
-  assert.match(rt, /g\.start\(rand, plain\(saved\)\)/);
+  assert.match(rt, /g\.start\(rand, demo \? null : plain\(saved\)\)/);
   assert.match(rt, /o\.onSave\(JSON\.parse\(js\)\)/);
   assert.match(rt, /js\.length > SAVE_MAX/);
   assert.match(rt, /!numbersOnly\(JSON\.parse\(js\), 0\)\) return;/);
@@ -906,4 +906,143 @@ test("the board template passes", async () => {
   assert.deepEqual(codeProblems(code), []);
   assert.deepEqual(playProblems(code, kitJs).problems, []);
   assert.deepEqual(svgProblems(fs.readFileSync(resolve(root, "templates/board/cover.svg"), "utf8")), []);
+});
+
+// ---- Bots, pictures, glows, gradients, scenes and drums (kit 2.4) ----
+
+const walker = (bot, extra = "") => ok(`return { width: 100, height: 100, controls: ["right", "a"], start: function () { return { score: 0, over: false, won: false, x: 0, taps: 0 }; }, step: function (s, input) { if (input.right) s.x++; if (input.hit.a) s.taps++; if (input.pointer.hit) s.px = input.pointer.fromX; s.score = s.x + s.taps; if (s.x >= 50) { s.over = true; s.won = s.taps >= 5; } return s; }, ${bot} draw: function (s) { return [["rect", 0, 0, 100, 100, "bg"]${extra}]; } };`);
+
+test("a game's bot plays through the same input as a person and must finish the game", async () => {
+  const { botProblems } = await import("../framework/check.js");
+  const good = botProblems(walker(`bot: function (s) { return ctx.kit.bot.pulse(s, { right: true, a: true }); },`), kitJs);
+  assert.deepEqual(good.problems, []);
+  assert.equal(good.report.won, true);
+  assert.equal(good.report.wins, 2);
+  assert.equal(good.report.steps, 99, "a pulsed key is held every other step");
+  assert.equal(botProblems(walker(`bot: function () { return { right: true, a: true }; },`), kitJs).report.won, false, "a held key is one hit, as for a person");
+  assert.match(botProblems(walker(`bot: function () { return {}; },`), kitJs).problems.join(" "), /did not finish a game/);
+  assert.match(botProblems(walker(`bot: function () { return 7; },`), kitJs).problems.join(" "), /must return an object/);
+  assert.match(botProblems(walker(`bot: 5,`), kitJs).problems.join(" "), /bot must be a function/);
+  assert.match(botProblems(walker(`bot: function (s) { return s.nothing.here; },`), kitJs).problems.join(" "), /stopped while its bot played/);
+  assert.deepEqual(botProblems(walker(""), kitJs), { problems: [], report: undefined });
+  const kit = await kitOf();
+  const mem = {};
+  const a = kit.bot.input(mem, { left: true, pointer: { x: 10, y: 20, down: true } });
+  assert.equal(a.hit.left && a.pointer.hit && a.pointer.fromX === 10 && !a.pointer.up, true);
+  const b = kit.bot.input(mem, { left: true, pointer: { x: 30, y: 20, down: true } });
+  assert.equal(!b.hit.left && b.left && !b.pointer.hit && b.pointer.fromX === 10 && b.pointer.x === 30, true);
+  const c = kit.bot.input(mem, null);
+  assert.equal(!c.left && c.pointer.up && !c.pointer.down && c.pointer.x === 30, true);
+});
+
+test("the runtime offers a demo only for a game with a bot, and a demo keeps nothing", async () => {
+  const fs = await import("node:fs");
+  const rt = fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8");
+  assert.match(rt, /hasBot \? '<button class="g-btn g-watch" data-g="watch">/);
+  assert.match(rt, /var input = me\.demo \? kit\.bot\.input\(me\.mem, g\.bot\(gs, rand\)\)/);
+  assert.match(rt, /if \(!me\.demo && \(\+\+me\.frames % 30 === 0/);
+  assert.match(rt, /if \(gs && gs\.over && me\.demo\) \{\s+draw\(\);\s+return endDemo/);
+  assert.match(rt, /demo \? null : plain\(saved\)/);
+});
+
+const WEBP = Buffer.from("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoQAAgAAUAmJaQAA3AA/vuUAAA=", "base64");
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+test("a game's pictures are few, small and what their names say", async () => {
+  const { artProblems, artData, pictureSize, ART_LIMITS, gameProblems } = await import("../framework/check.js");
+  assert.deepEqual(pictureSize("a.png", PNG), { w: 1, h: 1 });
+  assert.deepEqual(pictureSize("a.webp", WEBP), { w: 16, h: 8 });
+  assert.equal(pictureSize("a.webp", PNG), null);
+  const svgText = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4" fill="#123456"/></svg>';
+  assert.deepEqual(artProblems({ "sky.webp": WEBP, "dot.png": PNG, "leaf.svg": svgText }), []);
+  assert.deepEqual(Object.keys(artData({ "sky.webp": WEBP, "dot.png": PNG, "leaf.svg": svgText })), ["dot", "leaf", "sky"]);
+  assert.match(artData({ "sky.webp": WEBP }).sky, /^data:image\/webp;base64,UklGR/);
+  assert.match(artProblems({ "sky.webp": PNG }).join(" "), /not a WebP/);
+  assert.match(artProblems({ "sky.png": Buffer.from("<script>") }).join(" "), /not a PNG/);
+  assert.match(artProblems({ "Sky.png": PNG }).join(" "), /lowercase/);
+  assert.match(artProblems({ "sky.gif": PNG }).join(" "), /\.png, \.webp or \.svg/);
+  assert.match(artProblems({ "sky.png": PNG, "sky.webp": WEBP }).join(" "), /same name/);
+  assert.match(artProblems({ "bad.svg": '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>' }).join(" "), /art\/bad\.svg/);
+  const big = Buffer.concat([PNG, Buffer.alloc(ART_LIMITS.each)]);
+  assert.match(artProblems({ "big.png": big }).join(" "), /at most 80000/);
+  assert.match(artProblems(Object.fromEntries(Array.from({ length: 13 }, (_, i) => ["p" + i + ".png", PNG]))).join(" "), /at most 12/);
+  const wide = Buffer.from(PNG);
+  wide[18] = 0x10;
+  assert.match(artProblems({ "wide.png": wide }).join(" "), /4097 by 1 pixels/);
+  const four = Buffer.concat([PNG, Buffer.alloc(70_000)]);
+  assert.match(artProblems({ "a.png": four, "b.png": four, "c.png": four, "d.png": four }).join(" "), /in all; at most 240000/);
+  // A game may only name pictures it has.
+  const shows = walker(`bot: function (s) { return ctx.kit.bot.pulse(s, { right: true, a: true }); },`, `, ctx.kit.shape.image("sky", 0, 0, 100, 50), ctx.kit.shape.image("sky", 0, 0, 10, 10, 0.5, { x: 0, y: 0, w: 8, h: 8 })`);
+  assert.deepEqual(playProblems(shows, kitJs, 300, ["sky"]).problems, []);
+  assert.match(playProblems(shows, kitJs, 300, []).problems.join(" "), /no picture 'sky'/);
+  const meta = JSON.parse((await import("node:fs")).readFileSync(resolve(root, "games/four-lanterns/game.json"), "utf8"));
+  const cover = (await import("node:fs")).readFileSync(resolve(root, "games/four-lanterns/cover.svg"), "utf8");
+  const themes = ["nightfall", "arcade", "grove", "synthwave", "overclock"];
+  assert.deepEqual(gameProblems({ folder: "four-lanterns", meta, code: shows, cover, art: { "sky.webp": WEBP } }, kitJs, themes), []);
+  assert.match(gameProblems({ folder: "four-lanterns", meta, code: shows, cover, art: {} }, kitJs, themes).join(" "), /no picture/);
+  assert.match(gameProblems({ folder: "four-lanterns", meta, code: shows, cover, art: { "sky.webp": WEBP }, extra: ["art/more/"] }, kitJs, themes).join(" "), /not part of a game folder/);
+});
+
+test("the card carries a game's pictures as data: addresses and the runtime draws only those", async () => {
+  const b = bundle(root);
+  const g = { ...b.games.find((x) => x.id === "four-lanterns"), images: { sky: "data:image/webp;base64," + WEBP.toString("base64"), evil: "https://example.com/x.png", "Bad Name": "data:image/png;base64,AAAA", html: "data:text/html;base64,AAAA" } };
+  const html = cardHtml({ ...b, games: [g] }, { games: [g], single: true });
+  assert.ok(html.includes('"images":{"sky":"data:image/webp;base64,UklGR'));
+  assert.ok(!html.includes("example.com/x.png") && !html.includes("data:text/html") && !html.includes("Bad Name"));
+  const fs = await import("node:fs");
+  const rt = fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8");
+  assert.match(rt, /var ART = \/\^data:image\\\/\(\?:png\|webp\|svg\\\+xml\);base64,/);
+  assert.match(rt, /!ART\.test\(o\.art\[name\]\)/);
+  assert.match(fs.readFileSync(resolve(root, "framework/card-ui.js"), "utf8"), /art: g\.images,/);
+  assert.ok(b.games.every((x) => x.images && typeof x.images === "object"));
+});
+
+test("glows, gradients and pictures are shapes the runtime can paint as SVG", async () => {
+  const fs = await import("node:fs");
+  const vm = await import("node:vm");
+  const ctx = vm.createContext({});
+  vm.runInContext(kitJs, ctx);
+  vm.runInContext(fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8"), ctx);
+  const S = ctx.GamesKit.shape;
+  const src = "data:image/webp;base64," + WEBP.toString("base64");
+  const out = ctx.GamesRuntime.svg([S.glow(10, 10, 8, "#ffcc00", 0.5), S.glow(1, 1, 2, "a1"), S.grad(0, 0, 20, 10, "#000000", "a2", 3), S.image("sky", 0, 0, 20, 10, 0.5), S.image("gone", 0, 0, 1, 1), S.image('x" onload="1', 0, 0, 1, 1), ["glow", 0, 0, 5, "red"], ["grad", 0, 0, 5, 5, "#000", "javascript:1"]], { sky: src, 'x" onload="1': "data:image/png;base64,AA==\" onload=\"alert(1)" });
+  assert.equal((out.match(/<radialGradient/g) || []).length, 2);
+  assert.equal((out.match(/<linearGradient/g) || []).length, 1);
+  assert.equal((out.match(/<image /g) || []).length, 1);
+  assert.ok(out.includes('href="' + src + '"') && out.includes("opacity:0.5"));
+  assert.ok(!out.includes("onload") && !out.includes("javascript") && !out.includes("red"));
+  assert.ok(out.includes("var(--a1)") && out.includes("var(--a2)"));
+  const tiny2 = ok(`return { width: 100, height: 100, start: function () { return { score: 0, over: false }; }, step: function (s) { return s; }, draw: function () { var S = ctx.kit.shape, C = ctx.kit.scene; return [C.sky(100, 100, "#000033", "#aa5500"), C.ridge(100, 60, 100, "#101010", 12, { height: 20 }), C.dark(100, 100, 0.4)].concat(C.stars(100, 50, 20, 3, "#ffffff", 2), C.rain(100, 100, 30, 9), C.light(50, 50, 20, "#ffdd88", 0.8), [S.glow(5, 5, 3, "a1")]); } };`);
+  assert.deepEqual(playProblems(tiny2, kitJs).problems, []);
+  assert.match(playProblems(ok(`return { width: 100, height: 100, start: function () { return { score: 0 }; }, step: function (s) { return s; }, draw: function () { return [["grad", 0, 0, 10, 10, "#000"]]; } };`), kitJs).problems[0], /a grad needs at least 7 values/);
+});
+
+test("scenes are the same for the same time, and a ridge scrolls", async () => {
+  const kit = await kitOf();
+  const j = (v) => JSON.stringify(v);
+  assert.equal(j(kit.scene.stars(100, 50, 10, 5, "#fff", 3)), j(kit.scene.stars(100, 50, 10, 5, "#fff", 3)));
+  assert.notEqual(j(kit.scene.stars(100, 50, 10, 5, "#fff", 3)), j(kit.scene.stars(100, 50, 10, 5, "#fff", 4)));
+  assert.equal(kit.scene.stars(100, 50, 999, 0).length, 120);
+  assert.equal(kit.scene.rain(100, 100, 999, 0).length, 150);
+  assert.ok(kit.scene.rain(100, 100, 40, 7).every((l) => l[0] === "line" && l[2] >= -40 && l[2] <= 120));
+  const a = kit.scene.ridge(100, 40, 80, "#123456", 0, { height: 20 });
+  const b = kit.scene.ridge(100, 40, 80, "#123456", 50, { height: 20 });
+  assert.equal(a[0], "poly");
+  assert.notEqual(j(a), j(b));
+  assert.ok(a.slice(2).filter((v, i) => i % 2 === 1).every((y) => y >= 39.9 && y <= 80));
+  assert.equal(kit.scene.dark(10, 10, 0.5)[5], "#00081480");
+  assert.equal(kit.scene.light(1, 2, 10, "#ffffff").length, 2);
+});
+
+test("music: drums and a wave for one voice", async () => {
+  const kit = await kitOf();
+  const s = {};
+  kit.music(s, ["~square C4 E4", "kick hat:0.5 snare - hat", "nothing"], { wave: "sine" });
+  const m = JSON.parse(JSON.stringify(s.effects.music));
+  assert.deepEqual(m.voices, [[[261.6, 1], [329.6, 1]], [[-1, 1], [-3, 0.5], [-2, 1], [0, 1], [-3, 1]]]);
+  assert.deepEqual(m.waves, ["square", ""]);
+  assert.equal(m.wave, "sine");
+  const fs = await import("node:fs");
+  const rt = fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8");
+  assert.match(rt, /hz === -1 \|\| hz === -2 \|\| hz === -3/);
 });
