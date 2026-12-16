@@ -11,6 +11,7 @@ function game(ctx) {
     controls: ["left", "right", "a"], // the touch buttons: any of left, up, down, right, a
     action: "Jump",                  // the label of the "a" button (12 characters)
     help: "Left and right move, Jump jumps.",
+    pointer: false,                  // true for a game that reads taps, drags or swipes on the board (below)
     start: function (rand) {
       return { score: 0, over: false, x: 120 };
     },
@@ -31,6 +32,25 @@ function game(ctx) {
 `input` has `left`, `right`, `up`, `down` and `a` (true while held) and `hit` (the same keys, true only on the step
 after they were pressed). The keyboard maps arrows and WASD to directions, and space, Enter, X and Z to `a`. P and
 Escape pause; the runtime handles that, the game never sees it.
+
+### Taps, drags and swipes
+
+A game that returns `pointer: true` also gets the player's finger, mouse or pen on the board. `input.pointer` is
+`{ x, y, down, hit, up, fromX, fromY }`: where it is, in the game's own units (0 to `width`, 0 to `height`), whether
+it is held down, whether it was pressed (`hit`) or let go (`up`) since the last step, and where the press began. Every game gets the object; it only
+changes for a game that asks.
+
+```js
+var way = kit.pointer.swipe(input.pointer);      // "left", "right", "up", "down", "tap" or ""
+if (input.pointer.hit && kit.pointer.inside(input.pointer, button)) press();   // button is { x, y, w, h }
+```
+
+- `kit.pointer.swipe(pointer, min)` says what a press turned out to be on the step it ends. `min` is how far a swipe
+  travels (12 units).
+- Keep the keys working too: a game that can only be played with a pointer cannot be played with a keyboard or the
+  touch buttons. [Stone Garden](../games/stone-garden/) takes swipes and arrows; [The Last Lamp](../games/last-lamp/)
+  takes taps and up, down and Choose.
+- The checker taps and drags all over the board of a game with `pointer: true`.
 
 ## State and the HUD components
 
@@ -70,8 +90,15 @@ hex colours.
 `ctx.kit` (framework/kit.js) has pure helpers: `clamp`, `lerp`, `dist`, `overlap(a, b)` and `circleBox(cx, cy, r, box)`
 for collisions, `grid(w, h, fill)`, `int(rand, lo, hi)`, `pick(rand, list)`, `shuffle(rand, list)`, `steps(seconds)`,
 countdowns (`timer(s, key, seconds)`, `tick(s, key)`, `secondsLeft(s, key)`), and `shape.*` builders including
-`shape.bar` (a progress bar on the board) and `shape.banner` (a message panel), `fx` and `sfx`, effects and sounds
-(below), and `d3`, the 3D renderer (below). `kit.version` is 2.1.
+`shape.bar` (a progress bar on the board) and `shape.banner` (a message panel), `ease` (the curves of a tween:
+`in`, `out`, `inOut`, `back`, `bounce`, each from 0 to 1), `fx` and `sfx`, effects and sounds (below), `pointer`
+(above), and five larger parts, each with its own section below: `physics` and `tiles` (platformers and top-down
+games), `pixel` (sprites written as text), `rules` (grid puzzles as rewrite rules), `story` (interactive fiction)
+and `d3` (3D). `kit.version` is 2.2.
+
+Those parts borrow the words of engines people know (Phaser's Arcade Physics, PICO-8, PuzzleScript, Ink), so a game
+made for one of them can be ported, by hand or by an AI agent, without learning a new idea. They are not those
+engines: they are arithmetic on plain data, which is what lets the checker replay a game and a chat run it safely.
 
 ## Effects and sounds
 
@@ -106,6 +133,129 @@ function draw(s) {
 - The runtime makes the sounds itself, so there are no audio files. Nothing plays before the player starts the game,
   and the sound button next to Pause turns it off. Never rely on sound alone to tell the player something.
 - Full examples: [Comet Watch](../games/comet-watch/) and the arcade template.
+
+## Platformers: bodies, tile maps and sprites
+
+`kit.physics` and `kit.tiles` are the bodies and tile maps of Phaser's Arcade Physics, as plain data. A body is an
+object in the state; a map is rows of characters. Speeds are in units a second.
+
+```js
+var map = kit.tiles.map(["      ", "   ## ", "######"], 16, "#");      // rows, tile size, the solid characters
+s.hero = kit.physics.body(24, 0, 10, 12, { gravity: 1400, maxFall: 520 });
+
+s.hero.vx = (input.right - input.left) * 110;
+if (input.hit.a && s.hero.on.down) s.hero.vy = -440;                // on.down: standing on something
+kit.physics.step(s.hero, map);                                      // gravity, movement, stopping at solid tiles
+```
+
+| Call | What it does |
+| --- | --- |
+| `physics.body(x, y, w, h, { gravity, maxFall, bounce })` | A box with `vx`, `vy` and `on: { left, right, up, down }` |
+| `physics.step(body, map)` | One step. The map is optional. The sides of a map are walls; a body can fall out of the bottom |
+| `physics.hits(body, boxes)` | The boxes of a list that the body overlaps |
+| `tiles.map(rows, size, solid)` | A map; `map.w` and `map.h` are its size in units. Keep it in the state when it changes |
+| `tiles.at(map, cx, cy)` | The character at a cell (`" "` outside) |
+| `tiles.find(map, ch)` | Where a character is: `[{ x, y, cx, cy }]`. For spawn points |
+| `tiles.touching(box, map)` | The tiles a box touches: `[{ ch, x, y, cx, cy }]`. For thorns, doors and pickups |
+| `tiles.view(map, camX, camY, w, h, paint)` | The shapes of the tiles a camera sees: `paint(ch, x, y, cx, cy)` returns one tile's shapes |
+
+`kit.pixel` draws sprites written as text, the way of PICO-8:
+
+```js
+var HERO = kit.pixel.sprite(["..gg..", ".gwkg.", "gggggg"], { g: "#4fc46f", w: "#ffffff", k: "#16202a" });
+shapes = shapes.concat(kit.pixel.draw(HERO, x, y, { flip: facingLeft, scale: 2 }));
+```
+
+A sprite becomes one `rect` for every run of a colour along a row, so a 12 by 12 sprite is some 30 shapes: plenty of
+room in a frame's 4,000, but draw big backgrounds with `rect` and `poly`. Make sprites once, outside `draw`.
+
+Start from the template: `npm run new -- my-game --template platformer`. [Moss Hopper](../games/moss-hopper/) is a
+full example, with a camera that follows, levels laid out from `rand`, and creatures to land on.
+
+## Grid puzzles as rules
+
+`kit.rules` plays puzzles written as rewrite rules, the way of [PuzzleScript](https://www.puzzlescript.net/): the
+objects, the rules, the win condition and the levels are data, and the kit plays the turns.
+
+```js
+var puzzle = kit.rules.compile({
+  layers: [["target"], ["player", "wall", "crate"]],           // bottom first; a layer holds one object a cell
+  legend: { "#": "wall", ".": "", "P": "player", "*": "crate", "O": "target", "@": "crate target" },
+  rules: ["[ > player | crate ] -> [ > player | > crate ] blip"],
+  win: ["all target on crate"],
+  levels: [["#####", "#P*O#", "#####"]],
+});
+s.board = kit.rules.load(puzzle, 0);                            // plain data, for the state
+var turn = kit.rules.move(puzzle, s.board, "right");           // { moved, won, sounds }
+kit.rules.undo(s.board);
+kit.rules.each(s.board, function (name, cx, cy) { /* draw it */ });
+```
+
+A turn: the player's objects are told to move, the rules run from the top (each until it changes nothing), everything
+that wants to move and can does, then the `late` rules run. What a rule can say:
+
+| In a rule | Meaning |
+| --- | --- |
+| `[ a \| b ]` | A cell with `a` next to a cell with `b`, tried in all four directions |
+| `[ a b ]` | A cell that holds both (they must be in different layers) |
+| `>`, `<`, `^`, `v` before an object | It is moving forward, backward, or to either side of the pattern's direction |
+| `up`, `down`, `left`, `right`, `action`, `moving`, `stationary` | The same, for a fixed direction, the action key, any movement, or none |
+| `no a` | The cell does not hold `a` (on the right: take it away) |
+| Right of `->` | What the cells become: objects not named again are removed, new ones appear, arrows set movement. An object named with no arrow keeps its movement, unless the left side asked for one: then it stops |
+| `[ a ] [ b ] -> ...` | Several patterns: the first is tried everywhere, the others are conditions, matched where they first fit |
+| `up`, `horizontal`, `vertical`... before the rule | Only try those directions |
+| `late` before the rule | Run after things have moved |
+| `cancel`, `win`, or a sound's name after the rule | Undo the whole turn, win the level, or ask for a sound (`turn.sounds`) |
+
+Also: `groups: { pushable: ["crate", "barrel"] }` names several objects at once, `player` names the player's object
+(or group) when it is not `player`, and win conditions read `all A on B`, `some A`, `some A on B`, `no A` and
+`no A on B`. `kit.rules.count(puzzle, board, name)` counts cells. `compile` throws an error that says which rule,
+level or name is wrong, so `npm run check` reports it.
+
+This is a subset. Not here: `...` in patterns, `random`, `rigid`, `again`, rule groups and loops, `message`, real-time
+turns and PuzzleScript's own text format for objects and levels. Port a game by writing its objects, rules and levels
+as above and drawing the objects yourself.
+
+Start from the template: `npm run new -- my-game --template rules`. [Stone Garden](../games/stone-garden/) is a full
+example; the tests solve each of its levels.
+
+## Interactive stories
+
+`kit.story` reads a story written in a subset of [Ink](https://www.inklestudios.com/ink/), as a list of lines:
+
+```js
+var story = kit.story.parse([
+  "VAR coins = 2",
+  "=== gate ===",                                  // a knot
+  "The gate is shut. {coins > 1: Your purse is heavy.|You are broke.}",
+  "* [Knock] You knock twice.",                    // * is offered once
+  "  Nobody answers.",                             //   lines under a choice follow it
+  "+ {coins >= 2} [Pay the keeper ({coins} coins)]", // + is offered every time; {condition} first
+  "  ~ coins = coins - 2",
+  "  -> hall",                                     // a divert
+  "=== hall ===",
+  "Inside at last. -> END",
+]);
+s.tale = kit.story.begin(story);                   // { text: [paragraphs], choices: [{ label }], vars, ended }
+kit.story.choose(story, s.tale, 0);
+var page = kit.story.view(s.tale, { x: 12, y: 12, w: 276, h: 380 }, { pick: s.pick });   // { shapes, boxes }
+```
+
+- **Knots** `=== name ===`; the first is where the story starts. **Diverts** `-> name` and `-> END`, on a line of
+  their own or at the end of one, and `{condition: -> name}` to go only when the condition holds.
+- **Choices** `*` (once) and `+` (every time), with `[the label]`; words after the `]` and the lines below follow the
+  choice. A choice without `[ ]` is said aloud when taken. A choice whose lines end without a divert comes back to
+  the same knot's remaining choices. The story ends at `-> END` or when no choice is left.
+- **Variables** `VAR name = 0` before the first knot and `~ name = name + 1` anywhere. Numbers only; `true` is 1.
+- **In text and conditions:** `{name}` shows a value, `{condition: this|that}` picks words, and a knot's name counts
+  the visits to it. Conditions use `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not` and brackets.
+- `story.view` lays a tale out as a page (text at the top, choices as buttons at the bottom) and returns the buttons'
+  boxes for `kit.pointer.inside`; `story.wrap(text, chars)` breaks text into lines for your own layout.
+- Not here: nested choices and gathers, stitches, tunnels and threads, lists, functions, sequences and tags.
+  `parse` throws an error that says which line it could not read.
+
+Start from the template: `npm run new -- my-game --template story`. [The Last Lamp](../games/last-lamp/) is a full
+example; the tests walk every path through it.
 
 ## 3D games
 

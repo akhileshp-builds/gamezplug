@@ -60,6 +60,7 @@
       });
       g.action = String(g.action || "Action").slice(0, 12);
       g.help = String(g.help || "").slice(0, 300);
+      g.pointer = g.pointer === true;
       return g;
     } catch (e) {
       return null;
@@ -256,7 +257,7 @@
       "</div>" +
       '<div class="g-status" aria-live="polite">' + h(first && first.status ? String(first.status).slice(0, 48) : "") + "</div>" +
       '<div class="g-progress-slot">' + progress(first) + "</div>" +
-      '<div class="g-stage" tabindex="0" style="aspect-ratio:' + aspect + ";width:min(100%, calc(var(--g-max-h, 560px) * " + g.width + " / " + g.height + '))" aria-label="' + h(o.name || "Game") + ': arrow keys or WASD to move' + (g.controls.indexOf("a") >= 0 ? ", space for " + h(g.action) : "") + ', P to pause">' +
+      '<div class="g-stage" tabindex="0" style="aspect-ratio:' + aspect + ";width:min(100%, calc(var(--g-max-h, 560px) * " + g.width + " / " + g.height + '))" aria-label="' + h(o.name || "Game") + ': arrow keys or WASD to move' + (g.controls.indexOf("a") >= 0 ? ", space for " + h(g.action) : "") + (g.pointer ? ", tap or drag on the board" : "") + ', P to pause">' +
       '<svg class="g-frame" viewBox="0 0 ' + g.width + " " + g.height + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + safeFrame(g, first) + "</svg>" +
       '<div class="g-over" data-g="over"><p class="g-final"></p><button class="g-btn g-primary" data-g="play">' + ICON.play + "<span>Play</span></button>" + (g.help ? '<p class="g-help">' + h(g.help) + "</p>" : "") + "</div>" +
       "</div>" +
@@ -280,6 +281,8 @@
     var pauseBtn = box.querySelector("[data-g=pause]");
     var held = { left: false, right: false, up: false, down: false, a: false };
     var hit = { left: false, right: false, up: false, down: false, a: false };
+    // The pointer (a finger, a mouse or a pen) on the board, in the game's own units: only for a game with pointer: true.
+    var ptr = { x: 0, y: 0, down: false, hit: false, up: false, fromX: 0, fromY: 0 };
     var run = null;
     var dead = false;
     var sound = soundPref();
@@ -317,6 +320,8 @@
       Object.keys(held).forEach(function (k) {
         held[k] = false;
       });
+      if (ptr.down) ptr.up = true;
+      ptr.down = false;
     }
     function setPaused(p) {
       if (!run) return;
@@ -350,6 +355,47 @@
     stage.addEventListener("keydown", onKeyDown);
     stage.addEventListener("keyup", onKeyUp);
     stage.addEventListener("blur", release);
+    if (g.pointer) {
+      var place = function (e) {
+        var r = (stage.querySelector("canvas") || stage).getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        ptr.x = Math.min(g.width, Math.max(0, ((e.clientX - r.left) / r.width) * g.width));
+        ptr.y = Math.min(g.height, Math.max(0, ((e.clientY - r.top) / r.height) * g.height));
+      };
+      var lift = function (e) {
+        if (!e.isPrimary || !ptr.down) return;
+        place(e);
+        ptr.down = false;
+        ptr.up = true;
+      };
+      stage.addEventListener("pointerdown", function (e) {
+        // Before the game starts and after it ends, the press belongs to the Play button over the board.
+        if (!run || run.paused || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+        if (e.target && e.target.closest && e.target.closest("[data-g]")) return;
+        e.preventDefault();
+        if (stage.setPointerCapture) {
+          try {
+            stage.setPointerCapture(e.pointerId);
+          } catch (err) {
+            /* not captured */
+          }
+        }
+        stage.focus({ preventScroll: true });
+        place(e);
+        ptr.fromX = ptr.x;
+        ptr.fromY = ptr.y;
+        ptr.down = true;
+        ptr.hit = true;
+      });
+      stage.addEventListener("pointermove", function (e) {
+        if (e.isPrimary && run) place(e);
+      });
+      stage.addEventListener("pointerup", lift);
+      stage.addEventListener("pointercancel", lift);
+      stage.addEventListener("contextmenu", function (e) {
+        if (run) e.preventDefault();
+      });
+    }
     document.addEventListener("visibilitychange", onHidden);
     [].forEach.call(box.querySelectorAll("[data-pad]"), function (b) {
       var k = b.getAttribute("data-pad");
@@ -525,8 +571,9 @@
         var t0 = Date.now();
         try {
           while (me.acc >= STEP && n < 5) {
-            gs = g.step(gs, { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, hit: { left: hit.left, right: hit.right, up: hit.up, down: hit.down, a: hit.a } }, rand) || gs;
+            gs = g.step(gs, { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, hit: { left: hit.left, right: hit.right, up: hit.up, down: hit.down, a: hit.a }, pointer: { x: ptr.x, y: ptr.y, down: ptr.down, hit: ptr.hit, up: ptr.up, fromX: ptr.fromX, fromY: ptr.fromY } }, rand) || gs;
             hit.left = hit.right = hit.up = hit.down = hit.a = false;
+            ptr.hit = ptr.up = false;
             playNew(gs, me);
             me.acc -= STEP;
             n++;
@@ -577,5 +624,5 @@
     }
   }
 
-  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, sounds: Object.keys(NOTES), version: 2.1 };
+  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, sounds: Object.keys(NOTES), version: 2.2 };
 })(typeof globalThis !== "undefined" ? globalThis : this);

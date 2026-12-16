@@ -9,8 +9,9 @@ not as an issue. We answer within a few working days.
 
 Games are code from contributors that runs inside other people's chats. Several layers keep that safe:
 
-1. **The contract.** A game is a pure function: it gets its input and its randomness from the runtime and returns
-   shapes. The runtime, not the game, touches the page.
+1. **The contract.** A game is a pure function: it gets its input (keys, and for a game that asks, where the
+   pointer is on its own board) and its randomness from the runtime and returns shapes. The runtime, not the game,
+   touches the page.
 2. **Static checks** (`framework/check.js`) refuse code that names the page, the network, timers, the clock,
    `eval`/`Function`, prototypes, constructors or escaped names, and artwork with scripts, styles or outside links.
 3. **A played check.** Every game is played for a minute in an empty `node:vm` context with a time limit.

@@ -39,11 +39,17 @@ everything else: the frame loop, the keyboard and the touch pad, painting, and t
 the network, a timer or the clock, which is what lets it run safely inside a chat. [framework/README.md](framework/README.md)
 is the full contract. 3D games work the same way: `ctx.kit.d3` renders a scene of meshes into shapes, and `npm run new -- my-game --template 3d` starts one.
 
+The kit also speaks the language of engines you may know, as plain data a chat can run safely: bodies and tile maps
+in the manner of Phaser's Arcade Physics (`kit.physics`, `kit.tiles`), sprites written as text as in PICO-8
+(`kit.pixel`), grid puzzles as PuzzleScript-style rules (`kit.rules`) and interactive stories in a subset of Ink
+(`kit.story`). A game can read taps, drags and swipes (`pointer: true`). Templates: `platformer`, `rules`, `story`.
+
 ## What is here
 
 ```
 games/<id>/          one folder per game: game.json (metadata), game.js (the game), cover.svg (artwork), README.md
-templates/           starter games: arcade (catch things, every HUD component), grid (a tile puzzle) and 3d (a lane runner)
+templates/           starter games: arcade (catch things, every HUD component), grid (a tile puzzle), 3d (a lane runner),
+                     platformer (bodies, a tile map, sprites), rules (a pushing puzzle as rules) and story (interactive fiction)
 community/themes/    community themes: <id>.json, or <id>/ with theme.json and its header and footer pictures (THEMES.md)
 community/layouts/   community layouts, one folder each: layout.json, layout.js and layout.css (LAYOUTS.md)
 framework/           the runtime, the kit, the standard themes and layouts, the card, the MCP server, the checks

@@ -1,0 +1,47 @@
+{
+  "$schema": "../../framework/game.schema.json",
+  "id": "GAME_ID",
+  "name": "GAME_NAME",
+  "summary": "One line about your game, for cards and search results.",
+  "description": "What the game is, in a few sentences.\n\nA blank line starts a new paragraph.",
+  "category": "adventure",
+  "tags": [
+    "story",
+    "choices",
+    "keyboard",
+    "touch"
+  ],
+  "author": {
+    "name": "AUTHOR_NAME",
+    "github": "AUTHOR_GITHUB"
+  },
+  "version": "1.0.0",
+  "license": "MIT",
+  "instructions": {
+    "goal": "Read, and choose what to do. Some endings score more than others.",
+    "controls": [
+      {
+        "keys": "A tap on a choice",
+        "does": "Take it"
+      },
+      {
+        "keys": "Up and down",
+        "does": "Move the highlight"
+      },
+      {
+        "keys": "Space or Choose",
+        "does": "Take the highlighted choice"
+      }
+    ],
+    "tips": [
+      "Replace these with your own tips."
+    ]
+  },
+  "theme": "nightfall",
+  "layout": "stacked",
+  "minutes": 2,
+  "art": {
+    "cover": "cover.svg",
+    "alt": "Describe your cover art for people who cannot see it"
+  }
+}

@@ -330,8 +330,8 @@ test("sounds are numbered, capped, known to the runtime and nothing else", async
   vm.runInContext(fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8"), box);
   const { GamesKit: kit, GamesRuntime: rt } = box;
   assert.deepEqual([...kit.sounds].sort(), [...rt.sounds].sort());
-  assert.equal(kit.version, 2.1);
-  assert.equal(rt.version, 2.1);
+  assert.equal(kit.version, 2.2);
+  assert.equal(rt.version, 2.2);
   const s = {};
   kit.sfx(s, "no-such-sound");
   assert.equal(s.effects, undefined);
@@ -348,4 +348,282 @@ test("the arcade template, with effects and sounds, passes", async () => {
   const code = fs.readFileSync(resolve(root, "templates/arcade/game.js"), "utf8");
   assert.deepEqual(codeProblems(code), []);
   assert.deepEqual(playProblems(code, kitJs).problems, []);
+});
+
+// ---- Pointer input, physics, tile maps, sprites, rules and stories (kit 2.2) ----
+
+const plain = (v) => JSON.parse(JSON.stringify(v));
+const kitOf = async () => (await import("../framework/check.js")).loadGame("function game() {}", kitJs).kit;
+
+test("a game that asks for the pointer is tapped and dragged by the checker; others are not", () => {
+  const body = (pointer) => ok(`return { width: 100, height: 80, pointer: ${pointer}, start: function () { return { score: 0, over: false, taps: 0 }; },
+    step: function (s, input) { var p = input.pointer; if (p.x < 0 || p.x > 100 || p.y < 0 || p.y > 80) s.score = "outside"; if (p.hit) s.taps++; if (p.hit && !p.down) s.score = "hit without down"; s.over = s.taps >= 5; return s; },
+    draw: function () { return [["rect", 0, 0, 100, 80, "bg"]]; } };`);
+  const tapped = playProblems(body("true"), kitJs);
+  assert.deepEqual(tapped.problems, []);
+  assert.ok(tapped.report.overs > 3, "a pointer game gets taps");
+  assert.equal(playProblems(body("false"), kitJs).report.overs, 0);
+  assert.ok(playProblems(body('"yes"'), kitJs).problems.some((p) => p.includes("pointer must be true or false")));
+});
+
+test("the runtime gives every step a pointer and listens only for games that ask", async () => {
+  const fs = await import("node:fs");
+  const js = fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8");
+  assert.match(js, /pointer: \{ x: ptr\.x, y: ptr\.y, down: ptr\.down, hit: ptr\.hit, up: ptr\.up, fromX: ptr\.fromX, fromY: ptr\.fromY \}/);
+  assert.match(js, /if \(g\.pointer\) \{\s+var place/);
+});
+
+test("swipes and taps are read from where a press began and ended", async () => {
+  const kit = await kitOf();
+  const p = (x, y, o) => ({ x, y, down: false, hit: false, up: false, fromX: 50, fromY: 50, ...o });
+  assert.equal(kit.pointer.swipe(p(50, 50, { hit: true, down: true })), "");
+  assert.equal(kit.pointer.swipe(p(90, 55, { down: true })), "", "nothing until the press ends");
+  assert.equal(kit.pointer.swipe(p(90, 55, { up: true })), "right");
+  assert.equal(kit.pointer.swipe(p(90, 55, { up: true, hit: true })), "right", "a flick within one step still counts");
+  assert.equal(kit.pointer.swipe(p(52, 20, { up: true })), "up");
+  assert.equal(kit.pointer.swipe(p(40, 80, { up: true })), "down");
+  assert.equal(kit.pointer.swipe(p(10, 60, { up: true })), "left");
+  assert.equal(kit.pointer.swipe(p(53, 52, { up: true })), "tap");
+  assert.equal(kit.pointer.swipe(p(70, 50, { up: true }), 30), "tap", "min sets how far a swipe travels");
+  assert.equal(kit.pointer.swipe(undefined), "");
+  assert.equal(kit.pointer.inside({ x: 5, y: 5 }, { x: 0, y: 0, w: 10, h: 10 }), true);
+  assert.equal(kit.pointer.inside({ x: 10, y: 5 }, { x: 0, y: 0, w: 10, h: 10 }), false);
+});
+
+test("a body falls, lands on the map's solid tiles, stops at walls and never passes through a tile", async () => {
+  const kit = await kitOf();
+  const map = kit.tiles.map(["    ", "   #", "####"], 16, "#");
+  assert.equal(map.w, 64);
+  const b = kit.physics.body(4, 0, 8, 8, { gravity: 1400 });
+  for (let i = 0; i < 120; i++) kit.physics.step(b, map);
+  assert.equal(b.y, 24);
+  assert.equal(b.on.down, true);
+  assert.equal(b.vy, 0);
+  b.vx = 200;
+  for (let i = 0; i < 60; i++) kit.physics.step(b, map);
+  assert.equal(b.x, 40, "stopped by the tile at the right");
+  b.vx = -5000;
+  for (let i = 0; i < 60; i++) kit.physics.step(b, map);
+  assert.equal(b.x, 0, "the side of the map is a wall, even at a silly speed");
+  const fast = kit.physics.body(4, -400, 8, 8, { gravity: 0 });
+  fast.vy = 100000;
+  for (let i = 0; i < 60; i++) kit.physics.step(fast, map);
+  assert.equal(fast.y, 24, "no tunnelling");
+  const ball = kit.physics.body(4, 0, 8, 8, { gravity: 1400, bounce: 0.5 });
+  let rose = false;
+  for (let i = 0; i < 60; i++) { kit.physics.step(ball, map); if (ball.vy < -50) rose = true; }
+  assert.ok(rose, "a bouncy body bounces");
+  assert.equal(kit.tiles.at(map, 3, 1), "#");
+  assert.equal(kit.tiles.at(map, 99, 99), " ");
+  assert.deepEqual(plain(kit.tiles.find(map, "#"))[0], { x: 48, y: 16, cx: 3, cy: 1 });
+  assert.equal(kit.tiles.touching({ x: 40, y: 20, w: 12, h: 8 }, map).length, 1);
+  assert.equal(kit.physics.hits({ x: 0, y: 0, w: 4, h: 4 }, [{ x: 2, y: 2, w: 4, h: 4 }, { x: 9, y: 9, w: 1, h: 1 }]).length, 1);
+  const seen = plain(kit.tiles.view(map, 16, 0, 32, 48, (ch, x, y) => [["rect", x, y, 16, 16, "fg"]]));
+  assert.equal(seen.length, 4, "only the tiles in view are painted");
+  assert.deepEqual(seen[0], ["rect", 32, 16, 16, 16, "fg"]);
+});
+
+test("sprites written as text become rect shapes, joined along rows, and flip", async () => {
+  const kit = await kitOf();
+  const sp = kit.pixel.sprite(["aab.", ".bbb"], { a: "#ff0000", b: "a1" });
+  assert.equal(sp.w, 4);
+  assert.equal(sp.h, 2);
+  assert.deepEqual(plain(kit.pixel.draw(sp, 10, 20)), [["rect", 10, 20, 2, 1, "#ff0000"], ["rect", 12, 20, 1, 1, "a1"], ["rect", 11, 21, 3, 1, "a1"]]);
+  assert.deepEqual(plain(kit.pixel.draw(sp, 0, 0, { flip: true, scale: 2 }))[0], ["rect", 4, 0, 4, 2, "#ff0000"]);
+  assert.equal(kit.pixel.sprite(["__proto__"[0]], {}).runs.length, 0, "characters outside the palette are see-through");
+  for (const k of ["in", "out", "inOut", "back", "bounce"]) {
+    assert.equal(Math.abs(Math.round(kit.ease[k](0) * 1000)), 0);
+    assert.equal(Math.round(kit.ease[k](1) * 1000), 1000);
+  }
+});
+
+const SOKO = {
+  layers: [["target", "pit", "filled"], ["player", "wall", "crate"]],
+  legend: { "#": "wall", ".": "", "P": "player", "*": "crate", "O": "target", "_": "pit" },
+  rules: ["[ > player | crate ] -> [ > player | > crate ] blip", "[ > player | pit ] -> [ player | pit ]", "late [ crate pit ] -> [ filled ] boom"],
+  win: ["all target on crate"],
+  levels: [["#######", "#P*.O.#", "#.*_..#", "#######"]],
+};
+
+test("rules: pushing, blocking, late rules, sounds, undo and winning", async () => {
+  const kit = await kitOf();
+  const c = kit.rules.compile(SOKO);
+  const b = kit.rules.load(c, 0);
+  const at = (x, y) => b.cells[y * b.w + x].join("+");
+  assert.equal(plain(kit.rules.move(c, b, "left")).moved, false, "a wall does not move");
+  assert.equal(b.turns, 0);
+  assert.deepEqual(plain(kit.rules.move(c, b, "right")), { moved: true, won: false, sounds: ["blip"] });
+  assert.equal(at(2, 1), "+player");
+  assert.equal(at(3, 1), "+crate");
+  const won = plain(kit.rules.move(c, b, "right"));
+  assert.equal(won.won, true);
+  assert.equal(at(4, 1), "target+crate");
+  assert.equal(plain(kit.rules.move(c, b, "right")).moved, false, "a won board does not move");
+  assert.equal(kit.rules.undo(b), true);
+  assert.equal(b.won, false);
+  assert.equal(b.turns, 1);
+  // Round to the other crate: into the pit it goes, and the pit becomes a floor to walk on.
+  for (const d of ["left", "left", "down"]) kit.rules.move(c, b, d);
+  assert.equal(plain(kit.rules.move(c, b, "down")).moved, false, "the edge of the board is a wall");
+  assert.deepEqual(plain(kit.rules.move(c, b, "right")).sounds, ["blip", "boom"]);
+  assert.equal(at(3, 2), "filled+");
+  assert.equal(kit.rules.count(c, b, "crate"), 1);
+  kit.rules.move(c, b, "right");
+  assert.equal(at(3, 2), "filled+player");
+  const names = [];
+  kit.rules.each(b, (name, cx, cy, layer) => names.push(layer));
+  assert.deepEqual(names, [...names].sort(), "each goes bottom layer first");
+  // A player does not walk into a pit: the rule takes the movement away.
+  const c2 = kit.rules.compile({ ...SOKO, levels: [["P_"]] });
+  const b2 = kit.rules.load(c2, 0);
+  assert.equal(plain(kit.rules.move(c2, b2, "right")).moved, false);
+  assert.equal(JSON.stringify(b), JSON.stringify(plain(b)), "a board is plain data");
+});
+
+test("rules: groups, absolute directions, no, cancel, win and several patterns", async () => {
+  const kit = await kitOf();
+  const def = {
+    layers: [["door", "exit"], ["player", "wall", "box", "barrel", "key"]],
+    groups: { pushable: ["box", "barrel"] },
+    legend: { ".": "", "P": "player", "b": "box", "r": "barrel", "#": "wall", "D": "door", "E": "exit", "k": "key" },
+    rules: [
+      "[ > player | pushable ] -> [ > player | > pushable ]",
+      "horizontal [ > pushable | pushable ] -> [ > pushable | > pushable ]",
+      "[ > player | door ] [ key ] -> cancel",
+      "late [ player exit ] -> win",
+    ],
+    levels: [["Pbr.", "kD.E"]],
+  };
+  const c = kit.rules.compile(def);
+  const b = kit.rules.load(c, 0);
+  kit.rules.move(c, b, "right");
+  assert.equal(b.cells[1].join(""), "player");
+  assert.equal(b.cells[2].join(""), "box");
+  assert.equal(b.cells[3].join(""), "barrel", "a group stands for the object it matched");
+  assert.equal(plain(kit.rules.move(c, b, "down")).moved, false, "the door is shut while the key lies there");
+  assert.equal(b.undo.length, 1, "a cancelled turn leaves no trace");
+  b.cells[4][1] = "";
+  assert.equal(plain(kit.rules.move(c, b, "down")).moved, true);
+  kit.rules.move(c, b, "right");
+  assert.equal(plain(kit.rules.move(c, b, "right")).won, true);
+  for (const [bad, says] of [
+    [{ ...def, rules: ["[ > player | ghost ] -> [ player | ghost ]"] }, "not an object"],
+    [{ ...def, rules: ["[ player ] [ box ] -> [ player ]"] }, "as many"],
+    [{ ...def, rules: ["[ player | box ] -> [ player ]"] }, "as many cells"],
+    [{ ...def, rules: ["[ player ] -> [ pushable ]"] }, "must also be before"],
+    [{ ...def, rules: ["[ player ] -> [ player ] explode"] }, "not cancel, win or a sound"],
+    [{ ...def, levels: [["P?"]] }, "not in the legend"],
+    [{ ...def, levels: [["P.", "."]] }, "different lengths"],
+    [{ ...def, win: ["most box on door"] }, "win condition"],
+    [{ ...def, layers: [["player"], ["player"]] }, "two layers"],
+  ]) assert.throws(() => kit.rules.compile(bad), (e) => e.message.includes(says), says);
+});
+
+// The puzzle or the story a game hands to the kit, caught as the game is made.
+async function caught(file, module, method) {
+  const fs = await import("node:fs");
+  const { loadGame } = await import("../framework/check.js");
+  const { factory, kit } = loadGame(fs.readFileSync(resolve(root, file), "utf8"), kitJs);
+  let seen;
+  factory({ mode: "dark", kit: { ...kit, [module]: { ...kit[module], [method]: (v) => kit[module][method]((seen = v)) } } });
+  return { kit, seen };
+}
+const LONG = { l: "left", r: "right", u: "up", d: "down" };
+
+test("every level of Stone Garden and of the rules template can be solved", async () => {
+  for (const [file, solutions] of [
+    ["games/stone-garden/game.js", ["rrr", "lurrrrlldlldrrrr", "lurrdddluulurrrr", "uuddrrrruu", "luddulluurrddrrddlluurrrruulldddullddrr", "dddrrulluurddldrrrrrdruuuddlllluluurddldrrrr"]],
+    ["templates/rules/game.js", ["dr", "urdrulul"]],
+  ]) {
+    const { kit, seen } = await caught(file, "rules", "compile");
+    const c = kit.rules.compile(seen);
+    assert.equal(c.levels.length, solutions.length, file);
+    solutions.forEach((path, n) => {
+      const b = kit.rules.load(c, n);
+      [...path].forEach((k, i) => assert.equal(kit.rules.move(c, b, LONG[k]).won, i === path.length - 1, `${file} level ${n + 1}, move ${i + 1}`));
+    });
+  }
+});
+
+test("stories: knots, choices once and every time, conditions, variables, visits and diverts", async () => {
+  const kit = await kitOf();
+  const st = kit.story.parse([
+    "VAR coins = 2", "// a note for the writer",
+    "=== gate ===", "The gate is shut. {coins > 1: Your purse is heavy.|You are broke.}",
+    "* [Knock] You knock twice.", "  Nobody answers.",
+    "+ {coins >= 2} [Pay the keeper ({coins} coins)]", "  ~ coins = coins - 2", "  -> hall",
+    "* Walk away -> END",
+    "=== hall ===", "{coins < 0: -> gate}", "Inside at last. {gate: The gate shuts behind you.} {not cellar: You have not seen the cellar.}", "-> END",
+    "=== cellar ===", "Dark.", "-> END",
+  ]);
+  const t = kit.story.begin(st);
+  assert.deepEqual(plain(t.text), ["The gate is shut. Your purse is heavy."]);
+  assert.deepEqual(plain(t.choices).map((c) => c.label), ["Knock", "Pay the keeper (2 coins)", "Walk away"]);
+  kit.story.choose(st, t, 0);
+  assert.deepEqual(plain(t.text), ["You knock twice.", "Nobody answers."]);
+  assert.deepEqual(plain(t.choices).map((c) => c.label), ["Pay the keeper (2 coins)", "Walk away"], "a * choice is offered once; the rest come back");
+  kit.story.choose(st, t, 0);
+  assert.deepEqual(plain(t.text), ["Inside at last. The gate shuts behind you. You have not seen the cellar."]);
+  assert.equal(t.ended, true);
+  assert.equal(t.vars.coins, 0);
+  assert.equal(JSON.stringify(t), JSON.stringify(plain(t)), "a tale is plain data");
+  const away = kit.story.begin(st);
+  kit.story.choose(st, away, 2);
+  assert.deepEqual(plain(away.text), ["Walk away"], "a choice without [ ] is said aloud");
+  assert.equal(away.ended, true);
+  kit.story.choose(st, away, 0);
+  assert.equal(away.turns, 1, "an ended tale does not move");
+  for (const [lines, says] of [
+    [["=== a ===", "-> nowhere"], "not there"],
+    [["Hello"], "must start with a knot"],
+    [["=== a ===", "{coins >: x}"], "ends too soon"],
+    [["=== a ===", "Hello {name"], "never closed"],
+    [["=== a ===", "=== a ==="], "twice"],
+    [["=== a ===", "~ x = 2 $ 3"], "cannot read"],
+    [[], "no knots"],
+  ]) assert.throws(() => kit.story.parse(lines), (e) => e.message.includes(says), says);
+  assert.deepEqual(plain(kit.story.wrap("one two three four", 9)), ["one two", "three", "four"]);
+  assert.deepEqual(plain(kit.story.wrap("abcdefghijkl", 5)), ["abcde", "fghij", "kl"]);
+  const view = plain(kit.story.view(kit.story.begin(st), { x: 10, y: 10, w: 220, h: 300 }, { pick: 1 }));
+  assert.equal(view.boxes.length, 3);
+  assert.ok(view.boxes.every((b, i) => b.y + b.h <= 310 && (!i || b.y > view.boxes[i - 1].y)));
+  assert.ok(view.shapes.every((c) => (c[0] === "rect" && c.length >= 6) || (c[0] === "text" && String(c[3]).length <= 60)));
+});
+
+test("every path of The Last Lamp and of the story template reaches an ending, and the lamp can be lit and lost", async () => {
+  for (const [file, endings] of [["games/last-lamp/game.js", ["saved", "kept", "wreck"]], ["templates/story/game.js", ["forest", "lost", "village"]]]) {
+    const { kit, seen } = await caught(file, "story", "parse");
+    const st = kit.story.parse(seen);
+    const ends = new Set();
+    const visited = new Set();
+    const best = { score: 0 };
+    const walk = (tale) => {
+      const key = JSON.stringify([tale.knot, tale.vars, tale.used, tale.text, tale.seen]);
+      if (visited.has(key)) return;
+      visited.add(key);
+      assert.ok(tale.text.length > 0 || tale.choices.length > 0, `${file}: nothing to read at ${tale.knot}`);
+      if (tale.ended) {
+        assert.ok(endings.includes(tale.knot), `${file}: the story stops at "${tale.knot}", which is not an ending`);
+        ends.add(tale.knot);
+        best.score = Math.max(best.score, tale.vars.score);
+        return;
+      }
+      assert.ok(tale.choices.every((c) => c.label), `${file}: a choice at ${tale.knot} has no words`);
+      tale.choices.forEach((c, n) => walk(kit.story.choose(st, plain(tale), n)));
+    };
+    walk(kit.story.begin(st));
+    assert.deepEqual([...ends].sort(), [...endings].sort(), file);
+    assert.ok(visited.size < 20000, "the story is finite");
+    if (file.includes("last-lamp")) assert.equal(best.score, 135);
+  }
+});
+
+test("the platformer, rules and story templates pass", async () => {
+  const fs = await import("node:fs");
+  for (const t of ["platformer", "rules", "story"]) {
+    const code = fs.readFileSync(resolve(root, `templates/${t}/game.js`), "utf8");
+    assert.deepEqual(codeProblems(code), [], t);
+    assert.deepEqual(playProblems(code, kitJs).problems, [], t);
+    assert.deepEqual(svgProblems(fs.readFileSync(resolve(root, `templates/${t}/cover.svg`), "utf8")), [], t);
+  }
 });
