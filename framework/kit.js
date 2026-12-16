@@ -1365,8 +1365,526 @@
   }
   var story = Object.freeze({ parse: storyParse, begin: storyBegin, choose: storyChoose, wrap: wrap, view: storyView });
 
+  // ---- Music: a tune written as notes, played by the runtime on a loop ----
+
+  var SCALE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  var WAVES = ["triangle", "square", "sawtooth", "sine"];
+  // "C4 E4 G4:2 -" as [[hertz, beats], ...]: a note is a letter, an optional # or b, an octave from 1 to 7 and an
+  // optional :beats; "-" is a rest. Anything else is left out.
+  function voiceOf(text) {
+    var out = [];
+    String(text).trim().split(/\s+/).slice(0, 256).forEach(function (tok) {
+      var m = /^([A-Ga-g])([#b]?)([1-7])(?::(\d+(?:\.\d+)?))?$/.exec(tok);
+      var rest = /^-(?::(\d+(?:\.\d+)?))?$/.exec(tok);
+      if (m) {
+        var semis = SCALE[m[1].toUpperCase()] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + (Number(m[3]) - 4) * 12 - 9;
+        out.push([Math.round(440 * Math.pow(2, semis / 12) * 10) / 10, clamp(Number(m[4]) || 1, 0.25, 16)]);
+      } else if (rest) out.push([0, clamp(Number(rest[1]) || 1, 0.25, 16)]);
+    });
+    return out;
+  }
+  /**
+   * Asks the runtime to play a tune, over and over: kit.music(s, "C4 E4 G4:2 - A3"), or up to three voices as a list.
+   * Options: tempo (beats a minute, 120), wave ("triangle", "square", "sawtooth" or "sine"), volume (0 to 1), loop
+   * (false to play once). The same tune asked for again keeps playing; kit.music(s, null) stops it.
+   */
+  function music(s, tune, o) {
+    var e = fxOf(s);
+    o = o || {};
+    var voices = tune ? (Array.isArray(tune) ? tune : [tune]).slice(0, 3).map(voiceOf).filter(function (v) { return v.length > 0; }) : [];
+    if (!voices.length) {
+      e.music = null;
+      return s;
+    }
+    var key = JSON.stringify([tune, o.tempo, o.wave, o.volume, o.loop]);
+    if (e.music && e.music.key === key) return s;
+    e.music = { key: key, n: ++e.n, voices: voices, tempo: clamp(Number(o.tempo) || 120, 40, 240), wave: WAVES.indexOf(o.wave) >= 0 ? o.wave : "triangle", volume: o.volume === undefined ? 0.5 : clamp(Number(o.volume) || 0, 0, 1), loop: o.loop !== false };
+    return s;
+  }
+
+  // ---- Paths and cells: finding ways and patterns on a grid ----
+
+  var STEPS4 = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  var STEPS8 = STEPS4.concat([[1, 1], [-1, 1], [-1, -1], [1, -1]]);
+  var PATH_MAX = 6400;
+  /**
+   * The shortest way across a grid of w by h cells, from [x, y] to [x, y], as a list of cells that starts after
+   * `from` and ends on `to`; [] when they are the same cell, null when there is no way. blocked(x, y) says which
+   * cells cannot be entered. Options: diagonal (true to step corner to corner).
+   */
+  function pathFind(w, h, from, to, blocked, o) {
+    var steps = o && o.diagonal ? STEPS8 : STEPS4;
+    w = Math.floor(w);
+    h = Math.floor(h);
+    if (!(w > 0 && h > 0) || w * h > PATH_MAX) return null;
+    var inGrid = function (x, y) { return x >= 0 && y >= 0 && x < w && y < h; };
+    if (!inGrid(from[0], from[1]) || !inGrid(to[0], to[1])) return null;
+    var start = from[1] * w + from[0];
+    var goal = to[1] * w + to[0];
+    if (start === goal) return [];
+    var cost = {};
+    var came = {};
+    var open = [[0, start]];
+    cost[start] = 0;
+    while (open.length) {
+      // The open list is small on a game's grid: the cheapest is found by a pass.
+      var bi = 0;
+      for (var i = 1; i < open.length; i++) if (open[i][0] < open[bi][0]) bi = i;
+      var at = open.splice(bi, 1)[0][1];
+      if (at === goal) break;
+      var ax = at % w;
+      var ay = Math.floor(at / w);
+      for (var k = 0; k < steps.length; k++) {
+        var nx = ax + steps[k][0];
+        var ny = ay + steps[k][1];
+        if (!inGrid(nx, ny)) continue;
+        var n = ny * w + nx;
+        if (n !== goal && blocked && blocked(nx, ny)) continue;
+        if (n === goal && blocked && blocked(nx, ny)) continue;
+        var c = cost[at] + (k < 4 ? 1 : 1.414);
+        if (cost[n] !== undefined && cost[n] <= c) continue;
+        cost[n] = c;
+        came[n] = at;
+        var dx = Math.abs(nx - to[0]);
+        var dy = Math.abs(ny - to[1]);
+        open.push([c + (steps.length > 4 ? Math.max(dx, dy) + 0.414 * Math.min(dx, dy) : dx + dy), n]);
+      }
+    }
+    if (came[goal] === undefined) return null;
+    var out = [];
+    for (var p = goal; p !== start; p = came[p]) out.unshift([p % w, Math.floor(p / w)]);
+    return out;
+  }
+  /**
+   * How many steps every cell is from a cell (or from the nearest of a list of cells): rows of numbers, -1 where
+   * there is no way. For many chasers of one target: each steps to its neighbour with the lowest number.
+   */
+  function pathReach(w, h, from, blocked, max) {
+    var dist = grid(w, h, -1);
+    var queue = [];
+    (Array.isArray(from[0]) ? from : [from]).forEach(function (c) {
+      if (c[0] >= 0 && c[1] >= 0 && c[0] < w && c[1] < h && w * h <= PATH_MAX) {
+        dist[c[1]][c[0]] = 0;
+        queue.push(c);
+      }
+    });
+    max = max === undefined ? Infinity : Number(max);
+    for (var i = 0; i < queue.length; i++) {
+      var d = dist[queue[i][1]][queue[i][0]];
+      if (d >= max) continue;
+      for (var k = 0; k < 4; k++) {
+        var nx = queue[i][0] + STEPS4[k][0];
+        var ny = queue[i][1] + STEPS4[k][1];
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || dist[ny][nx] >= 0 || (blocked && blocked(nx, ny))) continue;
+        dist[ny][nx] = d + 1;
+        queue.push([nx, ny]);
+      }
+    }
+    return dist;
+  }
+  /** The cells on a straight line between two cells, both included. */
+  function pathLine(x0, y0, x1, y1) {
+    x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+    var out = [];
+    var dx = Math.abs(x1 - x0);
+    var dy = -Math.abs(y1 - y0);
+    var sx = x0 < x1 ? 1 : -1;
+    var sy = y0 < y1 ? 1 : -1;
+    var err = dx + dy;
+    for (var n = 0; n < 2000; n++) {
+      out.push([x0, y0]);
+      if (x0 === x1 && y0 === y1) break;
+      var e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+    return out;
+  }
+  /** Whether nothing blocked stands between two cells (the two cells themselves do not count). */
+  function pathSight(x0, y0, x1, y1, blocked) {
+    var cells = pathLine(x0, y0, x1, y1);
+    for (var i = 1; i < cells.length - 1; i++) if (blocked(cells[i][0], cells[i][1])) return false;
+    return true;
+  }
+  var path = Object.freeze({ find: pathFind, reach: pathReach, line: pathLine, sight: pathSight });
+
+  function blank(v, empty) {
+    return v === empty || v === undefined || v === null;
+  }
+  /**
+   * The rows and columns of `min` or more equal cells in a row (3 by default): [[[x, y], ...], ...]. For matching
+   * games. `empty` is the value of a cell with nothing in it (0).
+   */
+  function cellRuns(g, min, empty) {
+    min = Math.max(2, Math.floor(Number(min) || 3));
+    if (empty === undefined) empty = 0;
+    var out = [];
+    var h = g.length;
+    var w = h ? g[0].length : 0;
+    var scan = function (len, at) {
+      var run = [];
+      for (var i = 0; i <= len; i++) {
+        var c = i < len ? at(i) : null;
+        if (c && run.length && g[c[1]][c[0]] === g[run[0][1]][run[0][0]] && !blank(g[c[1]][c[0]], empty)) { run.push(c); continue; }
+        if (run.length >= min) out.push(run);
+        run = c && !blank(g[c[1]][c[0]], empty) ? [c] : [];
+      }
+    };
+    for (var y = 0; y < h; y++) scan(w, function (i) { return [i, y]; });
+    for (var x = 0; x < w; x++) scan(h, function (i) { return [x, i]; });
+    return out;
+  }
+  /** The cells joined to x, y that hold the same value, side by side: [[x, y], ...]. */
+  function cellFlood(g, x, y) {
+    var h = g.length;
+    var w = h ? g[0].length : 0;
+    if (x < 0 || y < 0 || x >= w || y >= h) return [];
+    var v = g[y][x];
+    var seen = {};
+    var out = [[x, y]];
+    seen[y * w + x] = true;
+    for (var i = 0; i < out.length; i++) {
+      for (var k = 0; k < 4; k++) {
+        var nx = out[i][0] + STEPS4[k][0];
+        var ny = out[i][1] + STEPS4[k][1];
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[ny * w + nx] || g[ny][nx] !== v) continue;
+        seen[ny * w + nx] = true;
+        out.push([nx, ny]);
+      }
+    }
+    return out;
+  }
+  /** Lets every cell fall down into the empty cells below it. Changes the grid; returns how many cells moved. */
+  function cellFall(g, empty) {
+    if (empty === undefined) empty = 0;
+    var moved = 0;
+    var h = g.length;
+    var w = h ? g[0].length : 0;
+    for (var x = 0; x < w; x++) {
+      var floor = h - 1;
+      for (var y = h - 1; y >= 0; y--) {
+        if (blank(g[y][x], empty)) continue;
+        if (y !== floor) {
+          g[floor][x] = g[y][x];
+          g[y][x] = empty;
+          moved++;
+        }
+        floor--;
+      }
+    }
+    return moved;
+  }
+  /** The cells beside a cell that are on the grid: [[x, y], ...]; with `diagonal`, the corners too. */
+  function cellAround(g, x, y, diagonal) {
+    var h = g.length;
+    var w = h ? g[0].length : 0;
+    return (diagonal ? STEPS8 : STEPS4).map(function (s) { return [x + s[0], y + s[1]]; }).filter(function (c) { return c[0] >= 0 && c[1] >= 0 && c[0] < w && c[1] < h; });
+  }
+  var cells = Object.freeze({ runs: cellRuns, flood: cellFlood, fall: cellFall, around: cellAround });
+
+  // ---- Think: an opponent for a two-player board game ----
+
+  var THINK_MAX = 20000;
+  /**
+   * The best move for `player` (1 or 2) in a game of turns, by looking ahead. The game is described by functions:
+   * moves(position, player) lists the moves, play(position, move, player) returns the NEW position (it must not
+   * change the old one), score(position, player) says how good a position is for a player (higher is better; a won
+   * game should score very high), and over(position) says whether the game has ended. Options: depth (how many turns
+   * ahead, 4), rand (to pick among equally good moves). Returns { move, score }; move is null when there is none.
+   * It stops looking after 20,000 positions, so a step stays quick: use a lower depth for a game with many moves.
+   */
+  function thinkBest(position, player, game, o) {
+    o = o || {};
+    var depth = clamp(Math.floor(Number(o.depth) || 4), 1, 12);
+    var budget = { n: THINK_MAX };
+    var other = function (p) { return p === 1 ? 2 : 1; };
+    var look = function (pos, who, d, lo, hi) {
+      budget.n--;
+      if (d === 0 || budget.n <= 0 || game.over(pos)) return game.score(pos, who) - game.score(pos, other(who));
+      var list = game.moves(pos, who);
+      if (!list.length) return game.score(pos, who) - game.score(pos, other(who));
+      var best = -Infinity;
+      for (var i = 0; i < list.length; i++) {
+        // A win sooner is better than the same win later.
+        var v = -look(game.play(pos, list[i], who), other(who), d - 1, -hi, -lo) * 0.99;
+        if (v > best) best = v;
+        if (v > lo) lo = v;
+        if (lo >= hi) break;
+      }
+      return best;
+    };
+    var list = game.over(position) ? [] : game.moves(position, player);
+    var out = { move: null, score: 0 };
+    var top = -Infinity;
+    var ties = [];
+    for (var i = 0; i < list.length; i++) {
+      var v = -look(game.play(position, list[i], player), other(player), depth - 1, -Infinity, Infinity);
+      if (v > top + 1e-9) { top = v; ties = [list[i]]; }
+      else if (Math.abs(v - top) <= 1e-9) ties.push(list[i]);
+    }
+    if (ties.length) {
+      out.move = o.rand ? ties[Math.floor(o.rand() * ties.length)] : ties[0];
+      out.score = top;
+    }
+    return out;
+  }
+  var think = Object.freeze({ best: thinkBest, max: THINK_MAX });
+
+  // ---- Cards: a deck, and a card as shapes ----
+
+  var SUITS = ["spades", "hearts", "diamonds", "clubs"];
+  var RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+  var PIPS = { spades: "♠", hearts: "♥", diamonds: "♦", clubs: "♣" };
+  /** The 52 cards in order: [{ rank: 1 to 13, suit: "spades" | "hearts" | "diamonds" | "clubs" }, ...]. Shuffle it with kit.shuffle. */
+  function deck() {
+    var out = [];
+    SUITS.forEach(function (suit) {
+      for (var rank = 1; rank <= 13; rank++) out.push({ rank: rank, suit: suit });
+    });
+    return out;
+  }
+  function cardRed(card) {
+    return card.suit === "hearts" || card.suit === "diamonds";
+  }
+  /** A card's short name ("A", "10", "K") and its full one ("Ace of spades"). */
+  function cardName(card, long) {
+    var r = RANKS[clamp(Math.floor(card.rank), 1, 13) - 1];
+    if (!long) return r;
+    return ({ A: "Ace", J: "Jack", Q: "Queen", K: "King" }[r] || r) + " of " + card.suit;
+  }
+  /**
+   * A card as shapes, w wide and h high with its corner at x, y. Options: down (true shows the back), lit (true puts
+   * an accent edge round it, for the chosen card), back (the colour of the back). A card with no rank is an empty place.
+   */
+  function cardDraw(card, x, y, w, h, o) {
+    o = o || {};
+    var r = Math.max(2, w * 0.12);
+    var out = [];
+    if (o.lit) out.push(["rect", x - 2, y - 2, w + 4, h + 4, "a1", r + 2]);
+    if (!card || !card.rank) return out.concat([["rect", x, y, w, h, "line", r], ["rect", x + 1.5, y + 1.5, w - 3, h - 3, "bg", r]]);
+    if (o.down) return out.concat([["rect", x, y, w, h, "#f4f1ea", r], ["rect", x + 2.5, y + 2.5, w - 5, h - 5, o.back || "#3d6fd4", Math.max(1, r - 2)]]);
+    var ink = cardRed(card) ? "#c8322d" : "#1c1f26";
+    var pip = PIPS[card.suit] || "";
+    out.push(["rect", x, y, w, h, "#f4f1ea", r]);
+    out.push(["text", x + w * 0.24, y + h * 0.17, cardName(card), ink, Math.max(5, w * 0.3)]);
+    out.push(["text", x + w * 0.24, y + h * 0.37, pip, ink, Math.max(5, w * 0.26)]);
+    out.push(["text", x + w * 0.56, y + h * 0.66, pip, ink, Math.max(6, w * 0.56)]);
+    return out;
+  }
+  var cards = Object.freeze({ deck: deck, red: cardRed, name: cardName, draw: cardDraw, suits: SUITS.slice() });
+
+  // ---- Balls: round things that roll, bounce and knock each other ----
+
+  /** A ball: { x, y, r, vx, vy, m }. Options: vx, vy, m (its weight, 1), still (true for a peg that never moves). */
+  function ball(x, y, r, o) {
+    o = o || {};
+    return { x: x, y: y, r: r, vx: Number(o.vx) || 0, vy: Number(o.vy) || 0, m: Math.max(0.01, Number(o.m) || 1), still: Boolean(o.still) };
+  }
+  /**
+   * One step for a list of balls. Options: gravity (units a second, squared), bounce (0 to 1: how much speed a hit
+   * keeps, 0.9), drag (0 to 1: the share of speed lost each second, for a table: 0), bounds ({ x, y, w, h }: the
+   * walls round them), boxes ([{ x, y, w, h }]: things that do not move). Returns the hits of this step,
+   * [{ a, b, speed }]: a is a ball's place in the list; b is another ball's, or "wall" or "box".
+   */
+  function ballsStep(list, o) {
+    o = o || {};
+    var g = Number(o.gravity) || 0;
+    var keep = o.bounce === undefined ? 0.9 : clamp(Number(o.bounce) || 0, 0, 1);
+    var slow = Math.pow(1 - clamp(Number(o.drag) || 0, 0, 0.999), 1 / 120);
+    var bounds = o.bounds;
+    var boxes = o.boxes || [];
+    var found = [];
+    var n = Math.min(list.length, 120);
+    // Two half steps, so fast balls meet instead of passing through.
+    for (var half = 0; half < 2; half++) {
+      for (var i = 0; i < n; i++) {
+        var a = list[i];
+        if (a.still) continue;
+        a.vy += g / 120;
+        a.vx *= slow;
+        a.vy *= slow;
+        var cap = a.r * 100;
+        a.x += clamp(a.vx, -cap, cap) / 120;
+        a.y += clamp(a.vy, -cap, cap) / 120;
+        if (bounds) {
+          var was = found.length;
+          if (a.x - a.r < bounds.x && a.vx < 0) { a.x = bounds.x + a.r; found.push({ a: i, b: "wall", speed: -a.vx }); a.vx = -a.vx * keep; }
+          if (a.x + a.r > bounds.x + bounds.w && a.vx > 0) { a.x = bounds.x + bounds.w - a.r; found.push({ a: i, b: "wall", speed: a.vx }); a.vx = -a.vx * keep; }
+          if (a.y - a.r < bounds.y && a.vy < 0) { a.y = bounds.y + a.r; found.push({ a: i, b: "wall", speed: -a.vy }); a.vy = -a.vy * keep; }
+          if (a.y + a.r > bounds.y + bounds.h && a.vy > 0) { a.y = bounds.y + bounds.h - a.r; found.push({ a: i, b: "wall", speed: a.vy }); a.vy = -a.vy * keep; }
+          // A ball resting on the floor stays there instead of trembling.
+          if (found.length > was && g && Math.abs(a.vy) < g / 40) a.vy = 0;
+        }
+        for (var k = 0; k < boxes.length; k++) {
+          var bx = boxes[k];
+          var px = clamp(a.x, bx.x, bx.x + bx.w);
+          var py = clamp(a.y, bx.y, bx.y + bx.h);
+          var ox = a.x - px;
+          var oy = a.y - py;
+          var d2 = ox * ox + oy * oy;
+          if (d2 >= a.r * a.r) continue;
+          var d = Math.sqrt(d2);
+          var nx, ny;
+          if (d > 0.0001) { nx = ox / d; ny = oy / d; }
+          else {
+            // The centre is inside the box: out by the nearest side.
+            var l = a.x - bx.x, r = bx.x + bx.w - a.x, t = a.y - bx.y, u = bx.y + bx.h - a.y;
+            var m = Math.min(l, r, t, u);
+            nx = m === l ? -1 : m === r ? 1 : 0;
+            ny = m === t ? -1 : m === u ? 1 : 0;
+            if (nx) ny = 0;
+            d = -m;
+          }
+          a.x += nx * (a.r - d);
+          a.y += ny * (a.r - d);
+          var vn = a.vx * nx + a.vy * ny;
+          if (vn < 0) {
+            a.vx -= (1 + keep) * vn * nx;
+            a.vy -= (1 + keep) * vn * ny;
+            found.push({ a: i, b: "box", speed: -vn });
+          }
+        }
+      }
+      for (i = 0; i < n; i++) {
+        for (var j = i + 1; j < n; j++) {
+          var p = list[i];
+          var q = list[j];
+          if (p.still && q.still) continue;
+          var ddx = q.x - p.x;
+          var ddy = q.y - p.y;
+          var reach = p.r + q.r;
+          var dd = ddx * ddx + ddy * ddy;
+          if (dd >= reach * reach) continue;
+          var dist2 = Math.sqrt(dd) || 0.0001;
+          var ux = ddx / dist2;
+          var uy = ddy / dist2;
+          var wp = p.still ? 0 : 1 / p.m;
+          var wq = q.still ? 0 : 1 / q.m;
+          var push = (reach - dist2) / (wp + wq);
+          p.x -= ux * push * wp;
+          p.y -= uy * push * wp;
+          q.x += ux * push * wq;
+          q.y += uy * push * wq;
+          var closing = (p.vx - q.vx) * ux + (p.vy - q.vy) * uy;
+          if (closing <= 0) continue;
+          var jolt = ((1 + keep) * closing) / (wp + wq);
+          p.vx -= jolt * wp * ux;
+          p.vy -= jolt * wp * uy;
+          q.vx += jolt * wq * ux;
+          q.vy += jolt * wq * uy;
+          found.push({ a: i, b: j, speed: closing });
+        }
+      }
+    }
+    return found;
+  }
+  /** Whether every ball has all but stopped: the moment to let the player shoot again. */
+  function ballsRest(list, speed) {
+    speed = Number(speed) || 4;
+    return list.every(function (b) { return b.still || Math.abs(b.vx) + Math.abs(b.vy) < speed; });
+  }
+  var balls = Object.freeze({ ball: ball, step: ballsStep, rest: ballsRest });
+
+  // ---- UI: buttons on the board, for menus, level pickers and boards you tap ----
+
+  /** n boxes of height h in a column inside a box, `gap` apart, from the top (or from the bottom with o.bottom). */
+  function uiColumn(box, n, h, gap, o) {
+    gap = gap === undefined ? 6 : gap;
+    var y = o && o.bottom ? box.y + box.h - n * h - (n - 1) * gap : box.y;
+    var out = [];
+    for (var i = 0; i < n; i++) out.push({ x: box.x, y: y + i * (h + gap), w: box.w, h: h });
+    return out;
+  }
+  /** cols by rows boxes filling a box, `gap` apart, row by row. */
+  function uiGrid(box, cols, rows, gap) {
+    gap = gap === undefined ? 6 : gap;
+    var w = (box.w - gap * (cols - 1)) / cols;
+    var h = (box.h - gap * (rows - 1)) / rows;
+    var out = [];
+    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) out.push({ x: box.x + c * (w + gap), y: box.y + r * (h + gap), w: w, h: h });
+    return out;
+  }
+  /**
+   * Which of the boxes the player chose this step, or -1. Arrows move a highlight kept in state.pick (o.cols says how
+   * many boxes a row holds, so up and down move by a row), the action key takes it, and a tap takes the box under it.
+   */
+  function uiPick(s, input, boxes, o) {
+    var n = boxes.length;
+    if (!n) return -1;
+    var cols = Math.max(1, Math.floor((o && o.cols) || 1));
+    var at = clamp(Math.floor(Number(s.pick) || 0), 0, n - 1);
+    if (cols === 1) {
+      if (input.hit.down || input.hit.right) at = (at + 1) % n;
+      if (input.hit.up || input.hit.left) at = (at + n - 1) % n;
+    } else {
+      if (input.hit.right) at = (at + 1) % n;
+      if (input.hit.left) at = (at + n - 1) % n;
+      if (input.hit.down && at + cols < n) at += cols;
+      if (input.hit.up && at - cols >= 0) at -= cols;
+    }
+    s.pick = at;
+    var p = input.pointer;
+    if (p && p.hit) {
+      for (var i = 0; i < n; i++) if (inside(p, boxes[i])) { s.pick = i; return i; }
+    }
+    return input.hit.a ? at : -1;
+  }
+  /** Buttons as shapes: one for each box, with its label; `pick` is the highlighted one. Options: size, fill, ink, accent, onAccent, radius. */
+  function uiButtons(boxes, labels, pick, o) {
+    o = o || {};
+    var out = [];
+    boxes.forEach(function (b, i) {
+      var on = i === pick;
+      out.push(["rect", b.x, b.y, b.w, b.h, on ? o.accent || "a1" : o.fill || "card2", o.radius === undefined ? 6 : o.radius]);
+      var label = labels && labels[i] !== undefined ? String(labels[i]) : "";
+      if (label) out.push(["text", b.x + b.w / 2, b.y + b.h / 2, label, on ? o.onAccent || "ink" : o.ink || "fg", o.size || Math.min(13, Math.max(7, b.h * 0.42))]);
+    });
+    return out;
+  }
+  var ui = Object.freeze({ column: uiColumn, grid: uiGrid, pick: uiPick, buttons: uiButtons });
+
+  // ---- Tweens: a value that glides from one number to another, kept in the state ----
+
+  var TWEEN_MAX = 64;
+  /**
+   * Starts a glide called `name` from one number to another over some seconds: kit.tween.to(s, "drop", 0, 120, 0.3,
+   * "bounce"). The eases are those of kit.ease ("out" by default). It lives in s.tweens, so a replay shows the same.
+   */
+  function tweenTo(s, name, from, to, secs, how) {
+    if (!s.tweens || typeof s.tweens !== "object") s.tweens = {};
+    name = String(name);
+    if (!Object.prototype.hasOwnProperty.call(s.tweens, name) && Object.keys(s.tweens).length >= TWEEN_MAX) return s;
+    s.tweens[name] = { from: Number(from) || 0, to: Number(to) || 0, t: 0, d: Math.max(1, Math.round(clamp(Number(secs) || 0, 0, 30) * 60)), ease: typeof ease[how] === "function" ? how : "out" };
+    return s;
+  }
+  /** Moves every glide on by one step: call it once in step. */
+  function tweenStep(s) {
+    var t = s.tweens;
+    if (t) for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k) && t[k].t < t[k].d) t[k].t++;
+    return s;
+  }
+  /** Where a glide is now; `dflt` when there is none by that name. */
+  function tweenAt(s, name, dflt) {
+    var t = s.tweens && Object.prototype.hasOwnProperty.call(s.tweens, name) ? s.tweens[name] : null;
+    if (!t) return dflt === undefined ? 0 : dflt;
+    return t.from + (t.to - t.from) * ease[t.ease](t.t / t.d);
+  }
+  /** Whether a glide has arrived (or was never started). */
+  function tweenDone(s, name) {
+    var t = s.tweens && Object.prototype.hasOwnProperty.call(s.tweens, name) ? s.tweens[name] : null;
+    return !t || t.t >= t.d;
+  }
+  /** Forgets a glide, or all of them without a name. */
+  function tweenClear(s, name) {
+    if (!s.tweens) return s;
+    if (name === undefined) s.tweens = {};
+    else delete s.tweens[name];
+    return s;
+  }
+  var tween = Object.freeze({ to: tweenTo, step: tweenStep, at: tweenAt, done: tweenDone, clear: tweenClear });
+
   var kit = {
-    version: 2.2,
+    version: 2.3,
     fx: fx,
     sfx: sfx,
     pointer: pointer,
@@ -1376,6 +1894,14 @@
     ease: ease,
     rules: rules,
     story: story,
+    music: music,
+    tween: tween,
+    path: path,
+    cells: cells,
+    think: think,
+    cards: cards,
+    balls: balls,
+    ui: ui,
     sounds: SOUNDS.slice(),
     d3: d3,
     clamp: clamp,

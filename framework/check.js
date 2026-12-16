@@ -128,7 +128,26 @@ function rngOf(seed) { var a = seed >>> 0; return function () { a = (a + 0x6d2b7
 var rng = rngOf(7), keys = rngOf(11);
 var out = [];
 var KINDS = { rect: 6, circle: 5, poly: 8, line: 6, text: 6 };
-var report = { games: 1, overs: 0, best: 0, shapes: 0 };
+var report = { games: 1, overs: 0, best: 0, shapes: 0, saves: 0 };
+var lastSave;
+// state.save is what the game asks the page to keep: small plain data that start(rand, saved) gets back.
+var numbersOnly = function (v, depth) {
+  if (v === null || typeof v === "boolean") return true;
+  if (typeof v === "number") return isFinite(v);
+  if (typeof v !== "object" || depth > 4) return false;
+  if (Array.isArray(v)) return v.every(function (x) { return numbersOnly(x, depth + 1); });
+  return Object.keys(v).every(function (k) { return /^[A-Za-z][A-Za-z0-9_]{0,15}$/.test(k) && numbersOnly(v[k], depth + 1); });
+};
+var saveOf = function (s, at) {
+  if (s.save === undefined) return "";
+  var js;
+  try { js = JSON.stringify(s.save); } catch (e) { return "state.save must be plain data (step " + at + ")."; }
+  if (typeof js !== "string") return "state.save must be plain data (step " + at + ").";
+  if (js.length > 2000) return "state.save is " + js.length + " characters as JSON; at most 2000 (step " + at + ").";
+  if (!numbersOnly(JSON.parse(js), 0)) return "state.save may hold numbers, true, false and null only, in lists and under names of up to 16 letters, digits and _ : no text (step " + at + ").";
+  if (js !== lastSave) { lastSave = js; report.saves++; }
+  return "";
+};
 ["dark", "light"].forEach(function (mode) {
   var g = game({ mode: mode, kit: GamesKit });
   if (!g || typeof g !== "object") { out.push("game(ctx) must return an object with width, height, start, step and draw."); return; }
@@ -174,8 +193,19 @@ for (var n = 1; n <= ${steps}; n++) {
   if (next) s = next;
   if (!s || typeof s !== "object") return { problems: ["step must return the state, an object (step " + n + ")."] };
   if (s.score === undefined || !isFinite(Number(s.score))) return { problems: ["state.score must be a number (step " + n + ")."] };
-  if (n % 15 === 0 || s.over) { bad = look(g.draw(s), n); if (bad) return { problems: [bad] }; }
+  if (n % 15 === 0 || s.over) { bad = look(g.draw(s), n) || saveOf(s, n); if (bad) return { problems: [bad] }; }
   if (s.over) { report.overs++; report.best = Math.max(report.best, Number(s.score) || 0); s = g.start(rng); report.games++; }
+}
+// A game that saves must start from its own save, and from one it does not know (an older version's, or nonsense).
+if (lastSave !== undefined) {
+  var tries = [JSON.parse(lastSave), { unknown: true }, { level: -5, round: 1e9 }, 7, []];
+  for (var q = 0; q < tries.length; q++) {
+    var again;
+    try { again = g.start(rng, tries[q]); } catch (e) { return { problems: ["start(rand, saved) stopped on " + (q ? "saved data it does not know: check what is in it before using it" : "its own save") + ": " + ((e && e.message) || e)] }; }
+    if (!again || typeof again !== "object") return { problems: ["start(rand, saved) must return the state, an object."] };
+    bad = look(g.draw(again), 0);
+    if (bad) return { problems: [bad] };
+  }
 }
 return { problems: [], report: report };
 })()`;

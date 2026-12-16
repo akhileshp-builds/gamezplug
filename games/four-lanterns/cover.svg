@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<rect width="640" height="360" fill="#0d131c"/>
+<rect x="156" y="38" width="328" height="284" rx="18" fill="#27364a"/>
+<circle cx="188" cy="70" r="17" fill="#111822"/>
+<circle cx="232" cy="70" r="17" fill="#111822"/>
+<circle cx="276" cy="70" r="17" fill="#111822"/>
+<circle cx="320" cy="70" r="17" fill="#111822"/>
+<circle cx="364" cy="70" r="17" fill="#111822"/>
+<circle cx="408" cy="70" r="17" fill="#111822"/>
+<circle cx="452" cy="70" r="17" fill="#111822"/>
+<circle cx="188" cy="114" r="17" fill="#111822"/>
+<circle cx="232" cy="114" r="17" fill="#111822"/>
+<circle cx="276" cy="114" r="17" fill="#111822"/>
+<circle cx="320" cy="114" r="17" fill="#111822"/>
+<circle cx="364" cy="114" r="17" fill="#111822"/>
+<circle cx="408" cy="114" r="17" fill="#111822"/>
+<circle cx="452" cy="114" r="17" fill="#111822"/>
+<circle cx="188" cy="158" r="17" fill="#111822"/>
+<circle cx="232" cy="158" r="17" fill="#111822"/>
+<circle cx="276" cy="158" r="17" fill="#111822"/>
+<circle cx="320" cy="158" r="17" fill="#111822"/>
+<circle cx="364" cy="158" r="17" fill="#111822"/>
+<circle cx="408" cy="158" r="17" fill="#ffb648"/><circle cx="404" cy="153" r="7" fill="#ffe0a3"/>
+<circle cx="452" cy="158" r="17" fill="#111822"/>
+<circle cx="188" cy="202" r="17" fill="#111822"/>
+<circle cx="232" cy="202" r="17" fill="#111822"/>
+<circle cx="276" cy="202" r="17" fill="#111822"/>
+<circle cx="320" cy="202" r="17" fill="#111822"/>
+<circle cx="364" cy="202" r="17" fill="#ffb648"/><circle cx="360" cy="197" r="7" fill="#ffe0a3"/>
+<circle cx="408" cy="202" r="17" fill="#5cc8c0"/><circle cx="404" cy="197" r="7" fill="#c3f1ec"/>
+<circle cx="452" cy="202" r="17" fill="#111822"/>
+<circle cx="188" cy="246" r="17" fill="#111822"/>
+<circle cx="232" cy="246" r="17" fill="#111822"/>
+<circle cx="276" cy="246" r="17" fill="#5cc8c0"/><circle cx="272" cy="241" r="7" fill="#c3f1ec"/>
+<circle cx="320" cy="246" r="17" fill="#ffb648"/><circle cx="316" cy="241" r="7" fill="#ffe0a3"/>
+<circle cx="364" cy="246" r="17" fill="#5cc8c0"/><circle cx="360" cy="241" r="7" fill="#c3f1ec"/>
+<circle cx="408" cy="246" r="17" fill="#5cc8c0"/><circle cx="404" cy="241" r="7" fill="#c3f1ec"/>
+<circle cx="452" cy="246" r="17" fill="#111822"/>
+<circle cx="188" cy="290" r="17" fill="#111822"/>
+<circle cx="232" cy="290" r="17" fill="#ffb648"/><circle cx="228" cy="285" r="7" fill="#ffe0a3"/>
+<circle cx="276" cy="290" r="17" fill="#ffb648"/><circle cx="272" cy="285" r="7" fill="#ffe0a3"/>
+<circle cx="320" cy="290" r="17" fill="#ffb648"/><circle cx="316" cy="285" r="7" fill="#ffe0a3"/>
+<circle cx="364" cy="290" r="17" fill="#5cc8c0"/><circle cx="360" cy="285" r="7" fill="#c3f1ec"/>
+<circle cx="408" cy="290" r="17" fill="#5cc8c0"/><circle cx="404" cy="285" r="7" fill="#c3f1ec"/>
+<circle cx="452" cy="290" r="17" fill="#111822"/>
+<line x1="276" y1="290" x2="408" y2="158" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+</svg>

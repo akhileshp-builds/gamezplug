@@ -81,12 +81,13 @@
   }
 
   // ---- State ----
-  var state = { view: "directory", tab: "games", game: null, q: "", cat: "", best: {}, from: "directory" };
+  var state = { view: "directory", tab: "games", game: null, q: "", cat: "", best: {}, saves: {}, from: "directory" };
   var player = null;
   function loadBest() {
     try {
       var ws = window.openai && window.openai.widgetState;
       if (ws && ws.best) state.best = ws.best;
+      if (ws && ws.saves && typeof ws.saves === "object") state.saves = ws.saves;
     } catch (e) {
       /* none kept */
     }
@@ -94,7 +95,28 @@
   function saveBest(id, score) {
     state.best[id] = score;
     try {
-      if (window.openai && window.openai.setWidgetState) quiet(window.openai.setWidgetState({ best: state.best }));
+      if (window.openai && window.openai.setWidgetState) quiet(window.openai.setWidgetState({ best: state.best, saves: state.saves }));
+    } catch (e) {
+      /* not kept */
+    }
+  }
+  // What a game asked to keep (a level reached, a setting): in the host's widget state where there is one, else in
+  // the browser's own storage where the frame is allowed any.
+  var SAVE_KEY = "gamezplug-save-";
+  function loadSave(id) {
+    if (Object.prototype.hasOwnProperty.call(state.saves, id)) return state.saves[id];
+    try {
+      var js = window.localStorage.getItem(SAVE_KEY + id);
+      return js ? JSON.parse(js) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function saveSave(id, data) {
+    state.saves[id] = data;
+    try {
+      if (window.openai && window.openai.setWidgetState) return quiet(window.openai.setWidgetState({ best: state.best, saves: state.saves }));
+      window.localStorage.setItem(SAVE_KEY + id, JSON.stringify(data));
     } catch (e) {
       /* not kept */
     }
@@ -324,6 +346,8 @@
         mode: theme(),
         best: state.best[g.id],
         onBest: function (b) { saveBest(g.id, b); },
+        saved: loadSave(g.id),
+        onSave: function (d) { saveSave(g.id, d); },
         // On the website the page around the frame is the game's page: no way back inside the frame.
         onExit: D.single && D.host === "web" ? null : function () { state.view = "detail"; render(); },
         onEnd: function (r) {

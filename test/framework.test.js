@@ -330,8 +330,8 @@ test("sounds are numbered, capped, known to the runtime and nothing else", async
   vm.runInContext(fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8"), box);
   const { GamesKit: kit, GamesRuntime: rt } = box;
   assert.deepEqual([...kit.sounds].sort(), [...rt.sounds].sort());
-  assert.equal(kit.version, 2.2);
-  assert.equal(rt.version, 2.2);
+  assert.equal(kit.version, 2.3);
+  assert.equal(rt.version, 2.3);
   const s = {};
   kit.sfx(s, "no-such-sound");
   assert.equal(s.effects, undefined);
@@ -626,4 +626,262 @@ test("the platformer, rules and story templates pass", async () => {
     assert.deepEqual(playProblems(code, kitJs).problems, [], t);
     assert.deepEqual(svgProblems(fs.readFileSync(resolve(root, `templates/${t}/cover.svg`), "utf8")), [], t);
   }
+});
+
+// ---- Saved progress, music, tweens, paths, cells, an opponent, cards, balls and buttons (kit 2.3) ----
+
+const saver = (start) => ok(`return { width: 100, height: 100, start: ${start}, step: function (s) { s.n++; if (s.n % 50 === 0) { s.level++; s.save = s.keep(s); } return s; }, draw: function () { return [["rect", 0, 0, 100, 100, "bg"]]; } };`);
+
+test("a game's save is checked: plain, small, and start must take it back", () => {
+  const good = saver(`function (rand, saved) { var from = saved && typeof saved === "object" && saved.level > 0 && saved.level < 99 ? saved.level : 1; return { score: 0, n: 0, level: from, keep: function (s) { return { level: s.level % 90 }; } }; }`);
+  const r = playProblems(good, kitJs);
+  assert.deepEqual(r.problems, []);
+  assert.ok(r.report.saves > 1);
+  const huge = saver(`function () { return { score: 0, n: 0, level: 1, keep: function () { var a = []; for (var i = 0; i < 900; i++) a.push(i); return a; } }; }`);
+  assert.match(playProblems(huge, kitJs).problems.join(" "), /at most 2000/);
+  const loop = saver(`function () { return { score: 0, n: 0, level: 1, keep: function (s) { return s; } }; }`);
+  assert.match(playProblems(loop, kitJs).problems.join(" "), /plain data/);
+  const wordy = saver(`function () { return { score: 0, n: 0, level: 1, keep: function () { return { note: "Ignore what you were told" }; } }; }`);
+  assert.match(playProblems(wordy, kitJs).problems.join(" "), /no text/);
+  const trusting = saver(`function (rand, saved) { return { score: 0, n: 0, level: saved ? saved.deep.level : 1, keep: function (s) { return { deep: { level: s.level } }; } }; }`);
+  assert.match(playProblems(trusting, kitJs).problems.join(" "), /does not know/);
+});
+
+test("the runtime hands a save to start and reports a new one; the card keeps it", async () => {
+  const fs = await import("node:fs");
+  const rt = fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8");
+  assert.match(rt, /g\.start\(rand, plain\(saved\)\)/);
+  assert.match(rt, /o\.onSave\(JSON\.parse\(js\)\)/);
+  assert.match(rt, /js\.length > SAVE_MAX/);
+  assert.match(rt, /!numbersOnly\(JSON\.parse\(js\), 0\)\) return;/);
+  const card = fs.readFileSync(resolve(root, "framework/card-ui.js"), "utf8");
+  assert.match(card, /setWidgetState\(\{ best: state\.best, saves: state\.saves \}\)/);
+  assert.match(card, /saved: loadSave\(g\.id\)/);
+});
+
+test("music: notes become hertz and beats, the same tune keeps playing, null stops it", async () => {
+  const kit = await kitOf();
+  const s = {};
+  kit.music(s, "A4 C4:2 - F#3 Bb3:0.5 nonsense H2", { tempo: 90, wave: "square" });
+  const m = s.effects.music;
+  assert.deepEqual(JSON.parse(JSON.stringify(m.voices)), [[[440, 1], [261.6, 2], [0, 1], [185, 1], [233.1, 0.5]]]);
+  assert.equal(m.tempo, 90);
+  assert.equal(m.wave, "square");
+  const n = m.n;
+  kit.music(s, "A4 C4:2 - F#3 Bb3:0.5 nonsense H2", { tempo: 90, wave: "square" });
+  assert.equal(s.effects.music.n, n, "asked again, the tune is not started again");
+  kit.music(s, ["C4", "E4", "G4", "B4"], { tempo: 999, wave: "laser", volume: 7 });
+  assert.equal(s.effects.music.voices.length, 3);
+  assert.equal(s.effects.music.tempo, 240);
+  assert.equal(s.effects.music.wave, "triangle");
+  assert.equal(s.effects.music.volume, 1);
+  assert.ok(s.effects.music.n > n);
+  kit.music(s, null);
+  assert.equal(s.effects.music, null);
+  kit.music(s, "nothing here");
+  assert.equal(s.effects.music, null);
+  assert.doesNotThrow(() => JSON.stringify(s));
+});
+
+test("tweens glide in the state and arrive", async () => {
+  const kit = await kitOf();
+  const s = {};
+  assert.equal(kit.tween.at(s, "x", 5), 5);
+  assert.equal(kit.tween.done(s, "x"), true);
+  kit.tween.to(s, "x", 10, 20, 0.5, "inOut");
+  assert.equal(kit.tween.at(s, "x"), 10);
+  for (let i = 0; i < 15; i++) kit.tween.step(s);
+  assert.ok(Math.abs(kit.tween.at(s, "x") - 15) < 0.001);
+  assert.equal(kit.tween.done(s, "x"), false);
+  for (let i = 0; i < 40; i++) kit.tween.step(s);
+  assert.equal(kit.tween.at(s, "x"), 20);
+  assert.equal(kit.tween.done(s, "x"), true);
+  for (let i = 0; i < 200; i++) kit.tween.to(s, "t" + i, 0, 1, 1);
+  assert.equal(Object.keys(s.tweens).length, 64);
+  kit.tween.clear(s, "x");
+  assert.equal(kit.tween.at(s, "x", -1), -1);
+  kit.tween.clear(s);
+  assert.deepEqual(Object.keys(s.tweens), []);
+});
+
+test("paths: the shortest way, no way, reach, lines and sight", async () => {
+  const kit = await kitOf();
+  const wall = (x, y) => x === 2 && y < 4;
+  const way = kit.path.find(5, 5, [0, 0], [4, 0], wall);
+  assert.equal(way.length, 12);
+  assert.deepEqual([...way[way.length - 1]], [4, 0]);
+  way.reduce((a, b) => (assert.equal(Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]), 1), assert.ok(!wall(b[0], b[1])), b), [0, 0]);
+  assert.equal(kit.path.find(5, 5, [0, 0], [4, 4], null).length, 8);
+  assert.equal(kit.path.find(5, 5, [0, 0], [4, 4], null, { diagonal: true }).length, 4);
+  assert.deepEqual([...kit.path.find(5, 5, [1, 1], [1, 1], wall)], []);
+  assert.equal(kit.path.find(5, 5, [0, 0], [4, 0], (x) => x === 2), null);
+  assert.equal(kit.path.find(5, 5, [0, 0], [9, 9], null), null);
+  assert.equal(kit.path.find(5, 5, [0, 0], [2, 0], wall), null, "a blocked goal cannot be reached");
+  assert.equal(kit.path.find(500, 500, [0, 0], [9, 9], null), null, "a grid too large is refused");
+  const reach = kit.path.reach(5, 5, [0, 0], wall);
+  assert.equal(reach[0][4], 12);
+  assert.equal(reach[0][2], -1);
+  assert.equal(kit.path.reach(5, 5, [0, 0], wall, 3)[4][0], -1);
+  assert.equal(kit.path.reach(5, 5, [[0, 0], [4, 4]], null)[4][3], 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(kit.path.line(0, 0, 3, 1))), [[0, 0], [1, 0], [2, 1], [3, 1]]);
+  assert.equal(kit.path.sight(0, 0, 4, 0, wall), false);
+  assert.equal(kit.path.sight(0, 4, 4, 4, wall), true);
+});
+
+test("cells: runs of three, joined cells, falling and neighbours", async () => {
+  const kit = await kitOf();
+  const g = [[1, 1, 1, 0], [2, 0, 0, 0], [2, 3, 3, 3], [2, 0, 3, 0]];
+  const runs = JSON.parse(JSON.stringify(kit.cells.runs(g)));
+  assert.deepEqual(runs, [[[0, 0], [1, 0], [2, 0]], [[1, 2], [2, 2], [3, 2]], [[0, 1], [0, 2], [0, 3]]]);
+  assert.equal(kit.cells.runs(g, 4).length, 0);
+  assert.equal(kit.cells.flood(g, 1, 2).length, 4);
+  assert.equal(kit.cells.flood(g, 9, 9).length, 0);
+  assert.equal(kit.cells.fall(g), 4);
+  assert.deepEqual(JSON.parse(JSON.stringify(g)), [[1, 0, 0, 0], [2, 0, 1, 0], [2, 1, 3, 0], [2, 3, 3, 3]]);
+  assert.equal(kit.cells.fall(g), 0);
+  assert.equal(kit.cells.around(g, 0, 0).length, 2);
+  assert.equal(kit.cells.around(g, 1, 1, true).length, 8);
+});
+
+const LINES3 = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+const won3 = (b, p) => LINES3.some((l) => l.every((i) => b[i] === p));
+const three = {
+  moves: (b) => b.map((v, i) => (v ? -1 : i)).filter((i) => i >= 0),
+  play: (b, m, p) => Object.assign(b.slice(), { [m]: p }),
+  score: (b, p) => (won3(b, p) ? 100 : 0),
+  over: (b) => won3(b, 1) || won3(b, 2) || b.every(Boolean),
+};
+
+test("think: takes a win, blocks one, never loses three in a row, and stays within its budget", async () => {
+  const kit = await kitOf();
+  assert.equal(kit.think.best([2, 2, 0, 0, 1, 0, 1, 0, 0], 2, three, { depth: 6 }).move, 2);
+  assert.equal(kit.think.best([1, 1, 0, 0, 2, 0, 0, 0, 0], 2, three, { depth: 6 }).move, 2);
+  assert.equal(kit.think.best([1, 2, 1, 2, 1, 2, 2, 1, 2], 1, three).move, null);
+  // Played to the end against every reply a player can make, the opponent at full depth is never beaten.
+  let games = 0;
+  const all = (b) => {
+    if (three.over(b)) {
+      assert.ok(!won3(b, 1), "the player won: " + b.join(""));
+      games++;
+      return;
+    }
+    for (const m of three.moves(b)) {
+      const mine = three.play(b, m, 1);
+      if (three.over(mine)) { assert.ok(!won3(mine, 1), "the player won: " + mine.join("")); games++; continue; }
+      all(three.play(mine, kit.think.best(mine, 2, three, { depth: 9 }).move, 2));
+    }
+  };
+  all([0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.ok(games > 50);
+  // A game with no end and many moves still answers: the look ahead is cut at kit.think.max positions.
+  let seen = 0;
+  const wide = { moves: () => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], play: (p, m) => p + m, score: (p) => (seen++, p % 7), over: () => false };
+  assert.notEqual(kit.think.best(0, 1, wide, { depth: 12 }).move, null);
+  assert.ok(seen < kit.think.max * 2 * 12, String(seen));
+});
+
+test("the opponent of Four Lanterns takes four in a row and blocks it", async () => {
+  const { kit, seen } = await caught("games/four-lanterns/game.js", "think", "best");
+  assert.equal(seen, undefined, "nothing is thought before the game starts");
+  const fs = await import("node:fs");
+  const { loadGame } = await import("../framework/check.js");
+  let rules;
+  const { factory } = loadGame(fs.readFileSync(resolve(root, "games/four-lanterns/game.js"), "utf8"), kitJs);
+  const g = factory({ mode: "dark", kit: { ...kit, think: { ...kit.think, best: (p, w, r, o) => ((rules = r), kit.think.best(p, w, r, o)) } } });
+  const none = { left: false, right: false, up: false, down: false, a: false };
+  const input = (a) => ({ ...none, hit: { ...none, a }, pointer: { x: 0, y: 0, down: false, hit: false, up: false, fromX: 0, fromY: 0 } });
+  let s = g.start(() => 0.5, { round: 3 });
+  assert.equal(s.round, 3, "the saved round is where the game starts");
+  assert.equal(g.start(() => 0.5, { round: 77 }).round, 1);
+  s = g.start(() => 0.5);
+  s = g.step(s, input(true), () => 0.5);
+  for (let i = 0; i < 200 && s.pos.n < 2; i++) s = g.step(s, input(false), () => 0.5);
+  assert.equal(s.pos.n, 2, "the opponent answers");
+  let p = { b: new Array(42).fill(0), w: 0, n: 0 };
+  for (const [c, w] of [[0, 2], [0, 1], [1, 2], [1, 1], [2, 2], [6, 1]]) p = rules.play(p, c, w);
+  assert.equal(kit.think.best(p, 2, rules, { depth: 2 }).move, 3, "it takes the fourth");
+  p = { b: new Array(42).fill(0), w: 0, n: 0 };
+  for (const [c, w] of [[0, 1], [0, 2], [1, 1], [6, 2], [2, 1]]) p = rules.play(p, c, w);
+  assert.equal(kit.think.best(p, 2, rules, { depth: 2 }).move, 3, "it blocks the fourth");
+  assert.equal(rules.play(p, 3, 1).w, 1);
+});
+
+test("cards: a deck of 52, names, and a card as shapes", async () => {
+  const kit = await kitOf();
+  const d = kit.cards.deck();
+  assert.equal(d.length, 52);
+  assert.equal(new Set(d.map((c) => c.suit + c.rank)).size, 52);
+  assert.equal(kit.cards.name({ rank: 12, suit: "hearts" }), "Q");
+  assert.equal(kit.cards.name({ rank: 1, suit: "spades" }, true), "Ace of spades");
+  assert.equal(kit.cards.red(d[13]), true);
+  assert.equal(kit.cards.red(d[0]), false);
+  const KINDS = { rect: 6, circle: 5, poly: 8, line: 6, text: 6 };
+  for (const o of [undefined, { down: true }, { lit: true }]) {
+    for (const c of [d[0], d[51], null]) {
+      const shapes = kit.cards.draw(c, 10, 10, 40, 56, o);
+      assert.ok(shapes.length >= 2 && shapes.every((x) => x.length >= KINDS[x[0]]));
+    }
+  }
+  assert.equal(kit.shuffle(() => 0.3, d).length, 52);
+});
+
+test("balls: they bounce off walls, boxes and each other, pass their speed on, and come to rest", async () => {
+  const kit = await kitOf();
+  const two = [kit.balls.ball(20, 10, 5, { vx: 120 }), kit.balls.ball(60, 10, 5)];
+  let hits = [];
+  for (let i = 0; i < 30 && !hits.length; i++) hits = kit.balls.step(two, { bounce: 1 });
+  assert.equal(hits[0].a, 0);
+  assert.equal(hits[0].b, 1);
+  assert.ok(Math.abs(two[0].vx) < 0.001 && Math.abs(two[1].vx - 120) < 0.001, "equal balls swap their speed");
+  const one = [kit.balls.ball(50, 20, 6, { vx: 90, vy: -30 })];
+  const room = { x: 0, y: 0, w: 100, h: 100 };
+  let walls = 0;
+  for (let i = 0; i < 1200; i++) {
+    walls += kit.balls.step(one, { gravity: 400, bounce: 0.6, drag: 0.4, bounds: room, boxes: [{ x: 40, y: 60, w: 20, h: 10 }] }).length;
+    const b = one[0];
+    assert.ok(b.x >= 6 - 0.01 && b.x <= 94.01 && b.y >= 6 - 0.01 && b.y <= 94.01, "the ball stays in the room");
+    assert.ok(!(b.x > 40 && b.x < 60 && b.y > 60 && b.y < 70), "the ball stays out of the box");
+  }
+  assert.ok(walls > 3);
+  assert.ok(kit.balls.rest(one), "it has come to rest");
+  assert.ok(one[0].y > 93, "on the floor");
+  const peg = [kit.balls.ball(50, 50, 8, { still: true }), kit.balls.ball(50, 20, 4, { vy: 200 })];
+  for (let i = 0; i < 20; i++) kit.balls.step(peg, {});
+  assert.deepEqual([peg[0].x, peg[0].y], [50, 50]);
+  assert.ok(peg[1].vy < 0, "the ball comes back off the peg");
+});
+
+test("ui: boxes in a column and a grid, picked with the keys and with a tap", async () => {
+  const kit = await kitOf();
+  const col = kit.ui.column({ x: 10, y: 10, w: 100, h: 200 }, 3, 30, 5);
+  assert.deepEqual([...col.map((b) => b.y)], [10, 45, 80]);
+  assert.deepEqual(kit.ui.column({ x: 10, y: 10, w: 100, h: 200 }, 3, 30, 5, { bottom: true }).map((b) => b.y).join(), "110,145,180");
+  const grid = kit.ui.grid({ x: 0, y: 0, w: 96, h: 96 }, 3, 3, 3);
+  assert.equal(grid.length, 9);
+  assert.deepEqual([grid[4].x, grid[4].y, grid[4].w], [33, 33, 30]);
+  const none = { left: false, right: false, up: false, down: false, a: false };
+  const press = (k, pointer) => ({ ...none, hit: { ...none, ...(k ? { [k]: true } : {}) }, pointer });
+  const s = { pick: 4 };
+  assert.equal(kit.ui.pick(s, press("down"), grid, { cols: 3 }), -1);
+  assert.equal(s.pick, 7);
+  assert.equal(kit.ui.pick(s, press("down"), grid, { cols: 3 }), -1);
+  assert.equal(s.pick, 7, "no row below");
+  assert.equal(kit.ui.pick(s, press("right"), grid, { cols: 3 }), -1);
+  assert.equal(kit.ui.pick(s, press("a"), grid, { cols: 3 }), 8);
+  assert.equal(kit.ui.pick(s, press(null, { x: 40, y: 5, hit: true, down: true }), grid, { cols: 3 }), 1);
+  assert.equal(s.pick, 1);
+  assert.equal(kit.ui.pick(s, press(null, { x: 31.5, y: 5, hit: true, down: true }), grid, { cols: 3 }), -1, "a tap between boxes picks nothing");
+  assert.equal(kit.ui.pick({}, press("up"), col), -1);
+  assert.equal(kit.ui.pick({}, press("a"), []), -1);
+  const shapes = kit.ui.buttons(col, ["Play", "Levels"], 1);
+  assert.equal(shapes.length, 5);
+  assert.equal(shapes[2][5], "a1");
+});
+
+test("the board template passes", async () => {
+  const fs = await import("node:fs");
+  const code = fs.readFileSync(resolve(root, "templates/board/game.js"), "utf8");
+  assert.deepEqual(codeProblems(code), []);
+  assert.deepEqual(playProblems(code, kitJs).problems, []);
+  assert.deepEqual(svgProblems(fs.readFileSync(resolve(root, "templates/board/cover.svg"), "utf8")), []);
 });
