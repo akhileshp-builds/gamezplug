@@ -160,11 +160,15 @@
     for (var i = 0; i < D.categories.length; i++) if (D.categories[i].id === id) return D.categories[i].name;
     return id;
   }
+  var FILLER = ["a", "an", "the", "and", "or", "of", "for", "to", "with", "in", "on", "me", "my", "i", "some", "any", "game", "games", "play", "playing", "want", "something", "like", "that", "is", "are"];
   function matches(g) {
     if (state.cat && g.category !== state.cat) return false;
     if (!state.q) return true;
-    var q = state.q.toLowerCase();
-    return (g.name + " " + g.summary + " " + g.tags.join(" ") + " " + g.author.name + " " + catName(g.category)).toLowerCase().indexOf(q) >= 0;
+    // Any of the words, as the plug-in's own search answers (mcp.js, searchWords): filler words do not count.
+    var words = state.q.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter(function (w) { return w && FILLER.indexOf(w) < 0; });
+    if (!words.length) return true;
+    var hay = (g.name + " " + g.summary + " " + g.tags.join(" ") + " " + g.author.name + " " + g.category + " " + catName(g.category)).toLowerCase().replace(/[^a-z0-9]+/g, " ");
+    return words.some(function (w) { return hay.indexOf(w) >= 0; });
   }
   function directory() {
     var head =
