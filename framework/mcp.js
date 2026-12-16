@@ -15,6 +15,11 @@ export const MCP_APP = "text/html;profile=mcp-app";
 
 const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+/** Words that say nothing about which game is wanted. The card leaves the same ones out (card-ui.js). */
+const FILLER = ["a", "an", "the", "and", "or", "of", "for", "to", "with", "in", "on", "me", "my", "i", "some", "any", "game", "games", "play", "playing", "want", "something", "like", "that", "is", "are"];
+/** The words of a search that count. */
+export const searchWords = (q) => norm(q).split(" ").filter((w) => w && !FILLER.includes(w));
+
 /** A short stable hash (FNV-1a) of the card, so a new catalog is a new resource address hosts read again. */
 export function hash(text) {
   let h = 0x811c9dc5;
@@ -28,7 +33,12 @@ export function hash(text) {
 /**
  * Options: kind "directory" (every game) or "game" (gameId: one game), siteName, siteUrl (the website, for links),
  * pluginUrl(id) (a game's own plug-in address, for the Plug-ins tab), plugins (other standalone gaming plug-ins:
- * { name, summary, url, page }), stage ("prod", "test" or "preview"), log(event).
+ * { name, summary, url, page }), icons (the server's icons: [{ src, mimeType, sizes }]), stage ("prod", "test" or
+ * "preview"), log(event).
+ *
+ * Every tool result carries the facts as data (structuredContent, described by the tool's outputSchema) as well as
+ * the view the card opens, so an agent can reason over the games, and a host that shows no card still gets each
+ * game's address in the browser.
  */
 export function createServer(bundle, opts = {}) {
   const kind = opts.kind === "game" ? "game" : "directory";
@@ -57,19 +67,39 @@ export function createServer(bundle, opts = {}) {
     "openai/toolInvocation/invoking": invoking,
     "openai/toolInvocation/invoked": invoked,
   });
+  const page = (g) => (opts.siteUrl ? `${opts.siteUrl}/games/${g.id}` : "");
+  const address = (g) => (one ? "" : opts.pluginUrl ? opts.pluginUrl(g.id) : `/plugin/${g.id}`);
+  /** A game as data: what an agent needs to choose one, and where it plays outside a card. */
+  const brief = (g) => ({ id: g.id, name: g.name, summary: g.summary, category: g.category, tags: g.tags, players: g.players ?? 1, minutes: g.minutes ?? null, ...(page(g) ? { url: page(g) } : {}), ...(address(g) ? { plugin: address(g) } : {}) });
+  const full = (g) => ({ ...brief(g), description: g.description, author: g.author?.name ?? "", license: g.license, version: g.version, goal: g.instructions.goal, controls: g.instructions.controls, tips: g.instructions.tips ?? [] });
+  const briefSchema = {
+    type: "object",
+    properties: {
+      id: { type: "string" }, name: { type: "string" }, summary: { type: "string" }, category: { type: "string" },
+      tags: { type: "array", items: { type: "string" } },
+      players: { type: "number" },
+      minutes: { type: ["number", "null"], description: "About how long one game takes, when known." },
+      url: { type: "string", description: "The game's page on the website, where it also plays in a browser." },
+      plugin: { type: "string", description: "The game's own plug-in address, to add in ChatGPT or Claude." },
+    },
+    required: ["id", "name", "summary", "category"],
+  };
+  const fullSchema = { ...briefSchema, properties: { ...briefSchema.properties, description: { type: "string" }, author: { type: "string" }, license: { type: "string" }, version: { type: "string" }, goal: { type: "string" }, controls: { type: "array", items: { type: "object", properties: { keys: { type: "string" }, does: { type: "string" } } } }, tips: { type: "array", items: { type: "string" } } } };
+  const view = { type: "string", description: "What the card shows." };
+  const gameOut = { type: "object", properties: { view, game: { type: "string", description: "The game's id." }, details: fullSchema }, required: ["view"] };
   const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
   const gameArg = { type: "string", description: `The game's id or name: ${games.map((g) => g.name).join(", ")}.` };
 
   const tools = one
     ? [
-        { name: "play_game", title: `Play ${one.name}`, description: `Opens ${one.name} in the chat, ready to play: ${one.summary}`, inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: readOnly, _meta: toolMeta(`Opening ${one.name}`, `${one.name} is ready`) },
-        { name: "how_to_play", title: "How to play", description: `The goal, the controls and tips for ${one.name}.`, inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: readOnly, _meta: toolMeta("Opening the instructions", "Instructions ready") },
+        { name: "play_game", title: `Play ${one.name}`, description: `Opens ${one.name} in the chat, ready to play: ${one.summary}`, inputSchema: { type: "object", properties: {}, additionalProperties: false }, outputSchema: gameOut, annotations: readOnly, _meta: toolMeta(`Opening ${one.name}`, `${one.name} is ready`) },
+        { name: "how_to_play", title: "How to play", description: `The goal, the controls and tips for ${one.name}.`, inputSchema: { type: "object", properties: {}, additionalProperties: false }, outputSchema: gameOut, annotations: readOnly, _meta: toolMeta("Opening the instructions", "Instructions ready") },
       ]
     : [
-        { name: "browse_games", title: "Browse games", description: "Shows the games directory as a card: featured and recently added games, categories and search. Optional query (words) and category filter it.", inputSchema: { type: "object", properties: { query: { type: "string", description: "Words to search names, descriptions and tags." }, category: { type: "string", enum: bundle.categories.map((c) => c.id) } }, additionalProperties: false }, annotations: readOnly, _meta: toolMeta("Opening the games", "Games ready") },
-        { name: "play_game", title: "Play a game", description: "Opens one game in the chat, ready to play.", inputSchema: { type: "object", properties: { game: gameArg }, required: ["game"], additionalProperties: false }, annotations: readOnly, _meta: toolMeta("Opening the game", "Game ready") },
-        { name: "get_game", title: "Game details", description: "A game's page: what it is, its goal, controls and tips, with a Play button.", inputSchema: { type: "object", properties: { game: gameArg }, required: ["game"], additionalProperties: false }, annotations: readOnly, _meta: toolMeta("Opening the game's page", "Game page ready") },
-        { name: "list_plugins", title: "Gaming plug-ins", description: "Standalone gaming plug-ins: every game here as a plug-in of its own, and plug-ins other developers host. Gives each address to add in ChatGPT or Claude.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: readOnly, _meta: toolMeta("Finding plug-ins", "Plug-ins ready") },
+        { name: "browse_games", title: "Browse games", description: "Shows the games directory as a card: featured and recently added games, categories and search. Optional query (words) and category filter it. Also returns the matching games as data: name, summary, category, tags, players, minutes and where each plays.", inputSchema: { type: "object", properties: { query: { type: "string", description: "Words to search names, descriptions, tags and categories, for example \"puzzle\" or \"two minutes racing\". A game matches when it has any of the words; the closest come first." }, category: { type: "string", enum: bundle.categories.map((c) => c.id) } }, additionalProperties: false }, outputSchema: { type: "object", properties: { view, query: { type: "string" }, category: { type: "string" }, total: { type: "number", description: "How many games the directory has." }, games: { type: "array", items: briefSchema, description: "The games that match, closest first." } }, required: ["view"] }, annotations: readOnly, _meta: toolMeta("Opening the games", "Games ready") },
+        { name: "play_game", title: "Play a game", description: "Opens one game in the chat, ready to play. Also returns the game as data, with its page on the website, where it plays in a browser when the chat shows no card.", inputSchema: { type: "object", properties: { game: gameArg }, required: ["game"], additionalProperties: false }, outputSchema: gameOut, annotations: readOnly, _meta: toolMeta("Opening the game", "Game ready") },
+        { name: "get_game", title: "Game details", description: "A game's page: what it is, its goal, controls and tips, with a Play button.", inputSchema: { type: "object", properties: { game: gameArg }, required: ["game"], additionalProperties: false }, outputSchema: gameOut, annotations: readOnly, _meta: toolMeta("Opening the game's page", "Game page ready") },
+        { name: "list_plugins", title: "Gaming plug-ins", description: "Standalone gaming plug-ins: every game here as a plug-in of its own, and plug-ins other developers host. Gives each address to add in ChatGPT or Claude.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, outputSchema: { type: "object", properties: { view, plugins: { type: "array", items: { type: "object", properties: { name: { type: "string" }, summary: { type: "string" }, url: { type: "string", description: "The plug-in's address." }, page: { type: "string", description: "A page about it." } }, required: ["name", "url"] } } }, required: ["view"] }, annotations: readOnly, _meta: toolMeta("Finding plug-ins", "Plug-ins ready") },
       ];
 
   const instructions = one
@@ -83,29 +113,42 @@ export function createServer(bundle, opts = {}) {
   }
   const text = (t) => [{ type: "text", text: t }];
   const line = (g) => `${g.name} (${g.id}, ${g.category}): ${g.summary}`;
+  /** For a host that shows no card: where the game plays in a browser. */
+  const elsewhere = (g) => (page(g) ? ` If no card appears in the chat, it plays in a browser at ${page(g)}` : "");
+  const opened = (g) => ({ content: text(`${g.name} is open in the card. Press Play to start. ${g.instructions.goal}${elsewhere(g)}`), structuredContent: { view: "play", game: g.id, details: full(g) } });
   const howTo = (g) => `${g.name}. Goal: ${g.instructions.goal} Controls: ${g.instructions.controls.map((c) => `${c.keys}: ${c.does}`).join("; ")}.${g.instructions.tips?.length ? ` Tips: ${g.instructions.tips.join(" ")}` : ""}`;
 
   function call(name, args) {
     if (one) {
-      if (name === "play_game") return { content: text(`${one.name} is open in the card. Press Play to start. ${one.instructions.goal}`), structuredContent: { view: "play", game: one.id } };
-      if (name === "how_to_play") return { content: text(howTo(one)), structuredContent: { view: "detail", game: one.id } };
+      if (name === "play_game") return opened(one);
+      if (name === "how_to_play") return { content: text(howTo(one)), structuredContent: { view: "detail", game: one.id, details: full(one) } };
       return null;
     }
     if (name === "browse_games") {
       const q = typeof args.query === "string" ? args.query.slice(0, 60) : "";
       const cat = typeof args.category === "string" && bundle.categories.some((c) => c.id === args.category) ? args.category : "";
-      const qn = norm(q);
-      const list = games.filter((g) => (!cat || g.category === cat) && (!qn || norm(`${g.name} ${g.summary} ${g.tags.join(" ")} ${g.category}`).split(" ").some((w) => qn.split(" ").includes(w)) || norm(g.name).includes(qn)));
-      return { content: text(list.length ? `${list.length} game${list.length === 1 ? "" : "s"} in the card:\n${list.map(line).join("\n")}` : "No games match; the card shows the whole directory."), structuredContent: { view: "directory", query: q, category: cat } };
+      // A game matches when its name, summary, tags, author or category has any of the words (as the card's own
+      // search does, card-ui.js); the games with the most of them come first.
+      const words = searchWords(q);
+      const catName = (id) => bundle.categories.find((c) => c.id === id)?.name ?? id;
+      const hits = (g) => {
+        const hay = norm(`${g.name} ${g.summary} ${g.tags.join(" ")} ${g.author?.name ?? ""} ${g.category} ${catName(g.category)}`);
+        return words.filter((w) => hay.includes(w)).length;
+      };
+      const list = games
+        .filter((g) => !cat || g.category === cat)
+        .map((g, i) => ({ g, i, n: hits(g) }))
+        .filter((x) => !words.length || x.n > 0)
+        .sort((a, b) => b.n - a.n || a.i - b.i)
+        .map((x) => x.g);
+      return { content: text(list.length ? `${list.length} game${list.length === 1 ? "" : "s"} in the card:\n${list.map(line).join("\n")}` : "No games match; the card shows the whole directory."), structuredContent: { view: "directory", query: q, category: cat, total: games.length, games: list.map(brief) } };
     }
     if (name === "play_game" || name === "get_game") {
       const g = find(args.game);
       if (!g) return { content: text(`There is no game called "${String(args.game ?? "").slice(0, 40)}". Games: ${games.map((x) => x.name).join(", ")}.`), structuredContent: { view: "directory" }, isError: true };
-      return name === "play_game"
-        ? { content: text(`${g.name} is open in the card. Press Play to start. ${g.instructions.goal}`), structuredContent: { view: "play", game: g.id } }
-        : { content: text(`${howTo(g)}\n\n${g.description}`), structuredContent: { view: "detail", game: g.id } };
+      return name === "play_game" ? opened(g) : { content: text(`${howTo(g)}\n\n${g.description}${elsewhere(g)}`), structuredContent: { view: "detail", game: g.id, details: full(g) } };
     }
-    if (name === "list_plugins") return { content: text(`Standalone gaming plug-ins (add an address in ChatGPT under Settings, Apps, or in Claude as a custom connector):\n${plugins.map((p) => `${p.name}: ${p.url}`).join("\n")}`), structuredContent: { view: "plugins" } };
+    if (name === "list_plugins") return { content: text(`Standalone gaming plug-ins (add an address in ChatGPT under Settings, Apps, or in Claude as a custom connector):\n${plugins.map((p) => `${p.name}: ${p.url}`).join("\n")}`), structuredContent: { view: "plugins", plugins: plugins.map((p) => ({ name: p.name, summary: p.summary ?? "", url: p.url, ...(p.page ? { page: p.page } : {}) })) } };
     return null;
   }
 
@@ -121,7 +164,14 @@ export function createServer(bundle, opts = {}) {
         return ok(id, {
           protocolVersion: SUPPORTED.includes(asked) ? asked : PROTOCOL,
           capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
-          serverInfo: { name: one ? `games-${one.id}` : "games-directory", title: one ? one.name : siteName, version: one ? one.version : String(bundle.version ?? "1") },
+          serverInfo: {
+            name: one ? `games-${one.id}` : "games-directory",
+            title: one ? one.name : siteName,
+            version: one ? one.version : String(bundle.version ?? "1"),
+            description: one ? one.summary : "Open-source games that play inside the chat: browse the directory, pick a game and play.",
+            ...(opts.siteUrl ? { websiteUrl: one ? page(one) : opts.siteUrl } : {}),
+            ...(Array.isArray(opts.icons) && opts.icons.length ? { icons: opts.icons } : {}),
+          },
           instructions,
         });
       }

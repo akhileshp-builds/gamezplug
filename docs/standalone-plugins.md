@@ -24,7 +24,9 @@ npm run dev -- --game my-game --port 8787     # POST /plugin/my-game and POST /m
 ChatGPT and Claude need https: put a tunnel (for example `cloudflared tunnel --url http://localhost:8787`) or a
 reverse proxy in front, and add `https://<your host>/plugin/my-game`. To build it into your own server, import
 `framework/catalog.js` (`bundle(root)`) and `framework/mcp.js` (`createServer(bundle, { kind: "game", gameId })`) and
-pass each POST body to `server.handle(body)`.
+pass each POST body to `server.handle(body)`. Give it `siteUrl` (your website) and `icons` too if you have them:
+the server then tells a host where it is, and each tool result says where the game plays in a browser, for a chat
+that shows no card.
 
 Try it with the MCP Inspector first: `npx @modelcontextprotocol/inspector` and connect to your address.
 

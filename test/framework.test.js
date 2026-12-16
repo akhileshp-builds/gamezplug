@@ -95,7 +95,29 @@ test("the MCP server answers initialize, lists, reads and calls", async () => {
     assert.match(read.body.result.contents[0].text, /^<!doctype html>/);
   }
   const play = await s.handle({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "play_game", arguments: { game: "Cargo Drop" } } });
-  assert.deepEqual(play.body.result.structuredContent, { view: "play", game: "cargo-drop" });
+  const played = play.body.result.structuredContent;
+  assert.deepEqual([played.view, played.game, played.details.name], ["play", "cargo-drop", "Cargo Drop"]);
+  assert.ok(played.details.goal && Array.isArray(played.details.controls));
+  // Every tool says what it returns, and returns it: the view for the card and the facts as data.
+  for (const t of list.body.result.tools) assert.deepEqual(t.outputSchema.required, ["view"], t.name);
+  const all = (await s.handle({ jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "browse_games", arguments: {} } })).body.result.structuredContent;
+  assert.equal(all.games.length, b.games.length);
+  assert.equal(all.total, b.games.length);
+  const found = (await s.handle({ jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "browse_games", arguments: { query: "a game with a comet" } } })).body.result.structuredContent;
+  assert.equal(found.games[0].id, "comet-watch");
+  assert.ok(found.games.length < b.games.length);
+  const none = (await s.handle({ jsonrpc: "2.0", id: 12, method: "tools/call", params: { name: "browse_games", arguments: { query: "zzzqqq" } } })).body.result.structuredContent;
+  assert.deepEqual(none.games, []);
+  const plugs = (await s.handle({ jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "list_plugins", arguments: {} } })).body.result.structuredContent;
+  assert.ok(plugs.plugins.length >= b.games.length && plugs.plugins.every((x) => x.name && x.url));
+  // With a website, the server says where it is and each game where it plays outside a card.
+  const sited = createServer(b, { kind: "directory", siteUrl: "https://games.example.com", icons: [{ src: "https://games.example.com/icon.svg", mimeType: "image/svg+xml", sizes: ["any"] }] });
+  const info = (await sited.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).body.result.serverInfo;
+  assert.deepEqual([info.name, info.websiteUrl, info.icons.length], ["games-directory", "https://games.example.com", 1]);
+  assert.ok(info.description.length > 20);
+  const sitedPlay = (await sited.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "play_game", arguments: { game: "cargo-drop" } } })).body.result;
+  assert.equal(sitedPlay.structuredContent.details.url, "https://games.example.com/games/cargo-drop");
+  assert.match(sitedPlay.content[0].text, /plays in a browser at https:\/\/games\.example\.com\/games\/cargo-drop/);
   const missing = await s.handle({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "play_game", arguments: { game: "nope" } } });
   assert.equal(missing.body.result.isError, true);
   const note = await s.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
