@@ -1,0 +1,16 @@
+# Marble Chimes
+
+Flick a glass marble round a felt table and ring every brass bell before the shots run out. Ten tables, three stars
+each.
+
+- Play: `npm run dev`, then http://localhost:8787/play/marble-chimes
+- Shows: `kit.balls` (the marble, loose stones, and bells and posts that never move, in one list: `step` with
+  `bounce`, `drag`, `bounds`, `boxes` for the cushions and `gravity` on the tilted tables; `rest` ends a shot; the
+  hits list rings the bells and pitches the sounds by speed). The dotted line is the same step run ahead on a copy of
+  the list, so it is always right. Also `kit.fx`, `kit.sfx`, `kit.music`, `kit.tween`, `kit.ui` (the table picker and
+  the panels) and saved progress (`state.save` keeps the stars of each table as numbers).
+- Aiming: `pointer: true`, a drag that can start anywhere on the board (the finger never covers the marble), or the
+  arrows and the action key. Keyboard aim moves in whole degrees and twentieths of the power, so a shot can be
+  written down and replayed.
+- Every table was solved by a script that drives the game function with key presses only.
+- Game and cover art: made for this repository, MIT.
