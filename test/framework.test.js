@@ -554,7 +554,7 @@ const LONG = { l: "left", r: "right", u: "up", d: "down" };
 
 test("every level of Stone Garden and of the rules template can be solved", async () => {
   for (const [file, solutions] of [
-    ["games/stone-garden/game.js", ["rrr", "lurrrrlldlldrrrr", "lurrdddluulurrrr", "uuddrrrruu", "luddulluurrddrrddlluurrrruulldddullddrr", "dddrrulluurddldrrrrrdruuuddlllluluurddldrrrr"]],
+    ["games/stone-garden/game.js", ["rrr", "lurrrrlldlldrrrr", "lurrdddluulurrrr", "rudrddlulurrrrrlddrruu", "rdrllddrulurrrrurddullldlddruulurrr", "lurdddrrruu", "ddrrrruulllllur", "lurdlddruudrdruulurullldrrr", "dulurrrr", "rudrrrururdddululdd", "durrrurddullluuldldrrrrdruu", "lldrddrdlllurrrrruuddlluulldrddllur"]],
     ["templates/rules/game.js", ["dr", "urdrulul"]],
   ]) {
     const { kit, seen } = await caught(file, "rules", "compile");

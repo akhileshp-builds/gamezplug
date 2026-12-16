@@ -2,31 +2,72 @@
   "$schema": "../../framework/game.schema.json",
   "id": "stone-garden",
   "name": "Stone Garden",
-  "summary": "A pushing puzzle: roll every stone onto a gold plate, and fill the ponds to cross them.",
-  "description": "A gardener tidies six walled gardens. Push each stone onto a gold plate. Stones only move when pushed, and a stone against a hedge or another stone will not budge.\n\nPonds block the way, but a stone pushed into a pond makes a bridge. Some gardens need a stone given up to reach the rest. Fewer moves score more, and any move can be taken back.",
+  "summary": "A pushing puzzle in twelve gardens: stones onto gold plates, across ponds, over ice and through a gate.",
+  "description": "A gardener tends twelve walled gardens. Push each stone onto a gold plate. Stones only move when pushed, and a stone against a hedge or another stone will not budge.\n\nA stone pushed into a pond makes a path. On ice a stone slides until something stops it. Weight on the round switch lowers the gate, and the gate cannot rise under something standing in it.\n\nEvery garden gives up to three stars for a tidy solution, counted against the fewest moves possible. Stars and best move counts are kept, any move can be taken back, and the map lets you return to any garden you have opened.",
   "category": "puzzle",
-  "tags": ["pushing", "logic", "pixel-art", "keyboard", "touch"],
-  "author": { "name": "BizPlug", "github": "msg2ai", "url": "https://www.bizplug.ai" },
-  "version": "1.0.0",
+  "tags": [
+    "pushing",
+    "logic",
+    "pixel-art",
+    "levels",
+    "keyboard",
+    "touch"
+  ],
+  "author": {
+    "name": "BizPlug",
+    "github": "msg2ai",
+    "url": "https://www.bizplug.ai"
+  },
+  "version": "1.1.0",
   "license": "MIT",
   "instructions": {
-    "goal": "Push a stone onto every gold plate to open the next garden. Solve all six to win.",
+    "goal": "Push a stone onto every gold plate to tend a garden. Tend the twelfth to win, and come back for three stars in each.",
     "controls": [
-      { "keys": "Arrows, or a swipe on the board", "does": "Walk and push" },
-      { "keys": "Space or Undo", "does": "Take a move back" },
-      { "keys": "P or Escape", "does": "Pause" }
+      {
+        "keys": "Arrows, a swipe, or a tap on the board",
+        "does": "Walk and push"
+      },
+      {
+        "keys": "Space or Undo",
+        "does": "Take a move back"
+      },
+      {
+        "keys": "Hold Space or Undo, or tap Menu",
+        "does": "Open the menu: start again, or go to the map of gardens"
+      },
+      {
+        "keys": "Tap Retry",
+        "does": "Start the garden again"
+      },
+      {
+        "keys": "Arrows and Space, or a tap, in menus",
+        "does": "Choose a garden or a menu line"
+      },
+      {
+        "keys": "P or Escape",
+        "does": "Pause"
+      }
     ],
     "tips": [
-      "A stone in a corner stays there: look before you push.",
       "A stone pushed into a pond is gone, but the pond becomes a path.",
-      "Fewer moves score more."
+      "On ice a stone stops only against a hedge, a closed gate or another stone, or on the first cell past the ice.",
+      "A stone left in the gateway keeps the gate open.",
+      "Undo costs nothing: the stars count only the moves that stand.",
+      "Stuck? Tending a garden also opens the one after the next."
     ]
   },
   "theme": "grove",
   "layout": "stacked",
   "players": 1,
-  "minutes": 8,
-  "art": { "cover": "cover.svg", "alt": "A gardener in a straw hat pushing a grey stone towards a gold plate on a chequered lawn, a pond and hedges around" },
-  "prompts": ["Let's play Stone Garden", "Open a pushing puzzle"],
+  "minutes": 20,
+  "art": {
+    "cover": "cover.svg",
+    "alt": "A gardener in a straw hat sends a grey stone sliding over ice towards a gold plate, with a pond, a round switch, a wooden gate and three gold stars around"
+  },
+  "prompts": [
+    "Let's play Stone Garden",
+    "Open a pushing puzzle",
+    "A puzzle with stones, ice and a gate"
+  ],
   "origin": ""
 }

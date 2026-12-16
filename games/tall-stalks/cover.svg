@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1a1c"/><stop offset="0.6" stop-color="#143328"/><stop offset="1" stop-color="#2c5a3a"/></linearGradient>
+<radialGradient id="moon" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#fff3c4" stop-opacity="0.55"/><stop offset="1" stop-color="#fff3c4" stop-opacity="0"/></radialGradient></defs>
+<rect width="640" height="360" fill="url(#sky)"/>
+<circle cx="520" cy="78" r="110" fill="url(#moon)"/><circle cx="520" cy="78" r="30" fill="#fff3c4"/>
+<path d="M0 262 L90 214 L200 250 L310 200 L430 244 L540 206 L640 236 L640 360 L0 360 Z" fill="#17382a"/>
+<path d="M0 290 L120 258 L260 284 L400 252 L520 280 L640 258 L640 360 L0 360 Z" fill="#1d4632"/>
+<circle cx="60" cy="60" r="1.6" fill="#eaff9a" opacity="0.35"/>
+<circle cx="130" cy="120" r="2.6" fill="#eaff9a" opacity="0.5"/>
+<circle cx="250" cy="50" r="3.6" fill="#eaff9a" opacity="0.6499999999999999"/>
+<circle cx="330" cy="96" r="1.6" fill="#eaff9a" opacity="0.7999999999999999"/>
+<circle cx="420" cy="40" r="2.6" fill="#eaff9a" opacity="0.35"/>
+<circle cx="590" cy="170" r="3.6" fill="#eaff9a" opacity="0.5"/>
+<circle cx="40" cy="180" r="1.6" fill="#eaff9a" opacity="0.6499999999999999"/>
+<circle cx="600" cy="30" r="2.6" fill="#eaff9a" opacity="0.7999999999999999"/>
+<circle cx="470" cy="150" r="3.6" fill="#eaff9a" opacity="0.35"/>
+<circle cx="200" cy="170" r="1.6" fill="#eaff9a" opacity="0.5"/>
+<rect y="318" width="640" height="42" fill="#3a2c1d"/><rect y="328" width="640" height="32" fill="#2b2117"/>
+<path d="M2 320 L6 314 L10 320 Z" fill="#3f9a56"/>
+<path d="M18 320 L22 309 L26 320 Z" fill="#58b96c"/>
+<path d="M34 320 L38 311 L42 320 Z" fill="#3f9a56"/>
+<path d="M45 320 L49 313 L53 320 Z" fill="#58b96c"/>
+<path d="M61 320 L65 308 L69 320 Z" fill="#3f9a56"/>
+<path d="M72 320 L76 310 L80 320 Z" fill="#58b96c"/>
+<path d="M88 320 L92 312 L96 320 Z" fill="#3f9a56"/>
+<path d="M104 320 L108 314 L112 320 Z" fill="#58b96c"/>
+<path d="M115 320 L119 309 L123 320 Z" fill="#3f9a56"/>
+<path d="M131 320 L135 311 L139 320 Z" fill="#58b96c"/>
+<path d="M142 320 L146 313 L150 320 Z" fill="#3f9a56"/>
+<path d="M158 320 L162 308 L166 320 Z" fill="#58b96c"/>
+<path d="M174 320 L178 310 L182 320 Z" fill="#3f9a56"/>
+<path d="M185 320 L189 312 L193 320 Z" fill="#58b96c"/>
+<path d="M201 320 L205 314 L209 320 Z" fill="#3f9a56"/>
+<path d="M212 320 L216 309 L220 320 Z" fill="#58b96c"/>
+<path d="M228 320 L232 311 L236 320 Z" fill="#3f9a56"/>
+<path d="M244 320 L248 313 L252 320 Z" fill="#58b96c"/>
+<path d="M255 320 L259 308 L263 320 Z" fill="#3f9a56"/>
+<path d="M271 320 L275 310 L279 320 Z" fill="#58b96c"/>
+<path d="M282 320 L286 312 L290 320 Z" fill="#3f9a56"/>
+<path d="M298 320 L302 314 L306 320 Z" fill="#58b96c"/>
+<path d="M314 320 L318 309 L322 320 Z" fill="#3f9a56"/>
+<path d="M325 320 L329 311 L333 320 Z" fill="#58b96c"/>
+<path d="M341 320 L345 313 L349 320 Z" fill="#3f9a56"/>
+<path d="M352 320 L356 308 L360 320 Z" fill="#58b96c"/>
+<path d="M368 320 L372 310 L376 320 Z" fill="#3f9a56"/>
+<path d="M384 320 L388 312 L392 320 Z" fill="#58b96c"/>
+<path d="M395 320 L399 314 L403 320 Z" fill="#3f9a56"/>
+<path d="M411 320 L415 309 L419 320 Z" fill="#58b96c"/>
+<path d="M422 320 L426 311 L430 320 Z" fill="#3f9a56"/>
+<path d="M438 320 L442 313 L446 320 Z" fill="#58b96c"/>
+<path d="M454 320 L458 308 L462 320 Z" fill="#3f9a56"/>
+<path d="M465 320 L469 310 L473 320 Z" fill="#58b96c"/>
+<path d="M481 320 L485 312 L489 320 Z" fill="#3f9a56"/>
+<path d="M492 320 L496 314 L500 320 Z" fill="#58b96c"/>
+<path d="M508 320 L512 309 L516 320 Z" fill="#3f9a56"/>
+<path d="M524 320 L528 311 L532 320 Z" fill="#58b96c"/>
+<path d="M535 320 L539 313 L543 320 Z" fill="#3f9a56"/>
+<path d="M551 320 L555 308 L559 320 Z" fill="#58b96c"/>
+<path d="M562 320 L566 310 L570 320 Z" fill="#3f9a56"/>
+<path d="M578 320 L582 312 L586 320 Z" fill="#58b96c"/>
+<path d="M594 320 L598 314 L602 320 Z" fill="#3f9a56"/>
+<path d="M605 320 L609 309 L613 320 Z" fill="#58b96c"/>
+<path d="M621 320 L625 311 L629 320 Z" fill="#3f9a56"/>
+<path d="M632 320 L636 313 L640 320 Z" fill="#58b96c"/>
+<rect x="147" y="24" width="6" height="298" rx="3" fill="#2d4a38"/>
+<rect x="146" y="126" width="8" height="194" rx="4" fill="#3f9a56"/>
+<path d="M114.0 300.0 Q105.9 280.7 85.0 282.2 Q93.1 301.5 114.0 300.0 Z" fill="#7fd18b"/>
+<path d="M186.0 300.0 Q206.9 301.5 215.0 282.2 Q194.1 280.7 186.0 300.0 Z" fill="#58b96c"/>
+<path d="M114.0 266.0 Q105.9 246.7 85.0 248.2 Q93.1 267.5 114.0 266.0 Z" fill="#58b96c"/>
+<path d="M186.0 266.0 Q206.9 267.5 215.0 248.2 Q194.1 246.7 186.0 266.0 Z" fill="#7fd18b"/>
+<path d="M114.0 232.0 Q105.9 212.7 85.0 214.2 Q93.1 233.5 114.0 232.0 Z" fill="#7fd18b"/>
+<path d="M186.0 232.0 Q206.9 233.5 215.0 214.2 Q194.1 212.7 186.0 232.0 Z" fill="#58b96c"/>
+<rect x="111" y="212" width="84" height="112" rx="10" fill="#000000" opacity="0.28"/>
+<rect x="108" y="208" width="84" height="112" rx="10" fill="#f4f1ea"/>
+<text x="126" y="311" font-family="Verdana, sans-serif" font-weight="700" font-size="22" text-anchor="middle" fill="#1c1f26">3</text>
+<text x="174" y="311" font-family="Verdana, sans-serif" font-size="22" text-anchor="middle" fill="#1c1f26">♣</text>
+<rect x="111" y="178" width="84" height="112" rx="10" fill="#000000" opacity="0.28"/>
+<rect x="108" y="174" width="84" height="112" rx="10" fill="#f4f1ea"/>
+<text x="126" y="277" font-family="Verdana, sans-serif" font-weight="700" font-size="22" text-anchor="middle" fill="#c8322d">6</text>
+<text x="174" y="277" font-family="Verdana, sans-serif" font-size="22" text-anchor="middle" fill="#c8322d">♥</text>
+<rect x="111" y="144" width="84" height="112" rx="10" fill="#000000" opacity="0.28"/>
+<rect x="108" y="140" width="84" height="112" rx="10" fill="#f4f1ea"/>
+<text x="128" y="170" font-family="Verdana, sans-serif" font-weight="700" font-size="26" text-anchor="middle" fill="#c8322d">9</text>
+<text x="128" y="194" font-family="Verdana, sans-serif" font-size="22" text-anchor="middle" fill="#c8322d">♥</text>
+<text x="158" y="236" font-family="Verdana, sans-serif" font-size="50" text-anchor="middle" fill="#c8322d">♥</text>
+<circle cx="160.1" cy="119.7" r="7.5" fill="#f2c95c"/>
+<circle cx="157.2" cy="132.3" r="7.5" fill="#f2c95c"/>
+<circle cx="144.3" cy="133.4" r="7.5" fill="#f2c95c"/>
+<circle cx="139.3" cy="121.5" r="7.5" fill="#f2c95c"/>
+<circle cx="149.1" cy="113.0" r="7.5" fill="#f2c95c"/>
+<circle cx="150" cy="124" r="6.5" fill="#fff0b8"/>
+<rect x="317" y="24" width="6" height="298" rx="3" fill="#2d4a38"/>
+<rect x="316" y="58" width="8" height="262" rx="4" fill="#3f9a56"/>
+<path d="M284.0 300.0 Q275.9 280.7 255.0 282.2 Q263.1 301.5 284.0 300.0 Z" fill="#7fd18b"/>
+<path d="M356.0 300.0 Q376.9 301.5 385.0 282.2 Q364.1 280.7 356.0 300.0 Z" fill="#58b96c"/>
+<path d="M284.0 266.0 Q275.9 246.7 255.0 248.2 Q263.1 267.5 284.0 266.0 Z" fill="#58b96c"/>
+<path d="M356.0 266.0 Q376.9 267.5 385.0 248.2 Q364.1 246.7 356.0 266.0 Z" fill="#7fd18b"/>
+<path d="M284.0 232.0 Q275.9 212.7 255.0 214.2 Q263.1 233.5 284.0 232.0 Z" fill="#7fd18b"/>
+<path d="M356.0 232.0 Q376.9 233.5 385.0 214.2 Q364.1 212.7 356.0 232.0 Z" fill="#58b96c"/>
+<path d="M284.0 198.0 Q275.9 178.7 255.0 180.2 Q263.1 199.5 284.0 198.0 Z" fill="#58b96c"/>
+<path d="M356.0 198.0 Q376.9 199.5 385.0 180.2 Q364.1 178.7 356.0 198.0 Z" fill="#7fd18b"/>
+<path d="M284.0 164.0 Q275.9 144.7 255.0 146.2 Q263.1 165.5 284.0 164.0 Z" fill="#7fd18b"/>
+<path d="M356.0 164.0 Q376.9 165.5 385.0 146.2 Q364.1 144.7 356.0 164.0 Z" fill="#58b96c"/>
+<rect x="281" y="212" width="84" height="112" rx="10" fill="#000000" opacity="0.28"/>
+<rect x="278" y="208" width="84" height="112" rx="10" fill="#f4f1ea"/>
+<text x="296" y="311" font-family="Verdana, sans-serif" font-weight="700" font-size="22" text-anchor="middle" fill="#1c1f26">2</text>
+<text x="344" y="311" font-family="Verdana, sans-serif" font-size="22" text-anchor="middle" fill="#1c1f26">♠</text>
+<rect x="281" y="178" width="84" height="112" rx="10" fill="#000000" opacity="0.28"/>
+<rect x="278" y="174" width="84" height="112" rx="10" fill="#f4f1ea"/>
+<text x="296" y="277" font-family="Verdana, sans-serif" font-weight="700" font-size="22" text-anchor="middle" fill="#c8322d">5</text>
+<text x="344" y="277" font-family="Verdana, sans-serif" font-size="22" text-anchor="middle" fill="#c8322d">♦</text>
+<rect x="281" y="144" width="84" height="112" rx="10" fill="#000000" opacity="0.28"/>
+<rect x="278" y="140" width="84" height="112" rx="10" fill="#f4f1ea"/>
+<text x="296" y="243" font-family="Verdana, sans-serif" font-weight="700" font-size="22" text-anchor="middle" fill="#c8322d">7</text>
+<text x="344" y="243" font-family="Verdana, sans-serif" font-size="22" text-anchor="middle" fill="#c8322d">♦</text>
+<rect x="281" y="110" width="84" height="112" rx="10" fill="#000000" opacity="0.28"/>
+<rect x="278" y="106" width="84" height="112" rx="10" fill="#f4f1ea"/>
+<text x="296" y="209" font-family="Verdana, sans-serif" font-weight="700" font-size="22" text-anchor="middle" fill="#1c1f26">10</text>
+<text x="344" y="209" font-family="Verdana, sans-serif" font-size="22" text-anchor="middle" fill="#1c1f26">♠</text>
+<rect x="281" y="76" width="84" height="112" rx="10" fill="#000000" opacity="0.28"/>
+<rect x="278" y="72" width="84" height="112" rx="10" fill="#f4f1ea"/>
+<text x="298" y="102" font-family="Verdana, sans-serif" font-weight="700" font-size="26" text-anchor="middle" fill="#c8322d">Q</text>
+<text x="298" y="126" font-family="Verdana, sans-serif" font-size="22" text-anchor="middle" fill="#c8322d">♥</text>
+<text x="328" y="168" font-family="Verdana, sans-serif" font-size="50" text-anchor="middle" fill="#c8322d">♥</text>
+<circle cx="333.8" cy="50.2" r="10" fill="#f2c95c"/>
+<circle cx="329.8" cy="67.3" r="10" fill="#f2c95c"/>
+<circle cx="312.3" cy="68.8" r="10" fill="#f2c95c"/>
+<circle cx="305.4" cy="52.6" r="10" fill="#f2c95c"/>
+<circle cx="318.7" cy="41.1" r="10" fill="#f2c95c"/>
+<circle cx="320" cy="56" r="9" fill="#fff0b8"/>
+<rect x="487" y="24" width="6" height="298" rx="3" fill="#2d4a38"/>
+<rect x="486" y="160" width="8" height="160" rx="4" fill="#3f9a56"/>
+<path d="M454.0 300.0 Q445.9 280.7 425.0 282.2 Q433.1 301.5 454.0 300.0 Z" fill="#7fd18b"/>
+<path d="M526.0 300.0 Q546.9 301.5 555.0 282.2 Q534.1 280.7 526.0 300.0 Z" fill="#58b96c"/>
+<path d="M454.0 266.0 Q445.9 246.7 425.0 248.2 Q433.1 267.5 454.0 266.0 Z" fill="#58b96c"/>
+<path d="M526.0 266.0 Q546.9 267.5 555.0 248.2 Q534.1 246.7 526.0 266.0 Z" fill="#7fd18b"/>
+<rect x="451" y="212" width="84" height="112" rx="10" fill="#000000" opacity="0.28"/>
+<rect x="448" y="208" width="84" height="112" rx="10" fill="#f4f1ea"/>
+<text x="466" y="311" font-family="Verdana, sans-serif" font-weight="700" font-size="22" text-anchor="middle" fill="#c8322d">4</text>
+<text x="514" y="311" font-family="Verdana, sans-serif" font-size="22" text-anchor="middle" fill="#c8322d">♦</text>
+<rect x="451" y="178" width="84" height="112" rx="10" fill="#000000" opacity="0.28"/>
+<rect x="448" y="174" width="84" height="112" rx="10" fill="#f4f1ea"/>
+<text x="468" y="204" font-family="Verdana, sans-serif" font-weight="700" font-size="26" text-anchor="middle" fill="#1c1f26">8</text>
+<text x="468" y="228" font-family="Verdana, sans-serif" font-size="22" text-anchor="middle" fill="#1c1f26">♣</text>
+<text x="498" y="270" font-family="Verdana, sans-serif" font-size="50" text-anchor="middle" fill="#1c1f26">♣</text>
+<circle cx="490" cy="162" r="7" fill="#7fd18b"/>
+</svg>

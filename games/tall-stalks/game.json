@@ -1,0 +1,37 @@
+{
+  "$schema": "../../framework/game.schema.json",
+  "id": "tall-stalks",
+  "name": "Tall Stalks",
+  "summary": "Flip cards to grow three climbing stalks, and harvest them before a low card snaps one.",
+  "description": "A push-your-luck card game for one, played with a full deck. Flip the next card and put it on one of three stalks: it must be higher than the card under it, and an empty place takes anything. The taller a stalk, the more it is worth, and two cards of one suit in a row add a bonus.\n\nBefore each flip you may harvest a stalk. Three cards or more score, times your streak, and raise the streak by one, up to five. A stalk of six is harvested at once with a bonus. A short stalk can be cleared away, but that ends the streak.\n\nA card that fits on no stalk snaps one: its cards are lost and the streak goes back to one. The board shows the chance of that before every flip. Reach the plot's target by the end of the deck to win it and open the next of five plots. Stars, plots and your best streak are kept.",
+  "category": "card-and-board",
+  "tags": ["cards", "solitaire", "push-your-luck", "streaks", "keyboard", "touch"],
+  "author": { "name": "BizPlug", "github": "msg2ai", "url": "https://www.bizplug.ai" },
+  "version": "1.0.0",
+  "license": "MIT",
+  "instructions": {
+    "goal": "Grow stalks of rising cards and harvest them, times your streak, to reach the plot's target before the 52 cards run out.",
+    "controls": [
+      { "keys": "A tap on the deck", "does": "Flip the next card" },
+      { "keys": "A tap on a stalk", "does": "Put the card there" },
+      { "keys": "A tap on Harvest or Clear", "does": "Take that stalk before you flip" },
+      { "keys": "Left and right", "does": "Choose a stalk" },
+      { "keys": "Space or Flip / Place", "does": "Flip, then put the card on the chosen stalk" },
+      { "keys": "Up", "does": "Harvest the chosen stalk" }
+    ],
+    "tips": [
+      "Start stalks with low cards and keep one place free: an empty place takes any card.",
+      "Harvest quickly to build the streak, then let stalks grow tall while it multiplies them.",
+      "Snap risk counts the cards left in the deck. Low cards that have gone by make the next flip safer.",
+      "When a card fits nowhere, snap the stalk you will miss least.",
+      "A king ends a stalk: put it on one you were going to harvest anyway."
+    ]
+  },
+  "theme": "grove",
+  "layout": "stacked",
+  "players": 1,
+  "minutes": 3,
+  "art": { "cover": "cover.svg", "alt": "Three leafy green stalks climbing garden stakes at dusk, each carrying a ladder of playing cards, the tallest topped with a yellow flower" },
+  "prompts": ["Let's play Tall Stalks", "Play a push-your-luck card game", "A quick solitaire card game"],
+  "origin": ""
+}
