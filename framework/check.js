@@ -135,10 +135,12 @@ var report = { games: 1, overs: 0, best: 0, shapes: 0 };
   ["start", "step", "draw"].forEach(function (k) { if (typeof g[k] !== "function") out.push("game(ctx) must return " + k + " as a function."); });
   ["width", "height"].forEach(function (k) { if (!(Number(g[k]) >= 64 && Number(g[k]) <= (k === "width" ? 480 : 640))) out.push("game(ctx) must return " + k + " as a number from 64 to " + (k === "width" ? 480 : 640) + "."); });
   if (g.controls !== undefined && (!Array.isArray(g.controls) || g.controls.some(function (c) { return ["left", "right", "up", "down", "a"].indexOf(c) < 0; }))) out.push('controls must list some of "left", "right", "up", "down" and "a".');
+  if (g.pointer !== undefined && typeof g.pointer !== "boolean") out.push("pointer must be true or false.");
 });
 if (out.length) return { problems: out };
 var g = game({ mode: "dark", kit: GamesKit });
 var held = { left: false, right: false, up: false, down: false, a: false };
+var ptr = { x: 0, y: 0, down: false, fromX: 0, fromY: 0 };
 var s = g.start(rng);
 var look = function (list, at) {
   if (!Array.isArray(list)) return "draw(state) must return a list of shapes (step " + at + ").";
@@ -157,7 +159,18 @@ if (bad) return { problems: [bad] };
 for (var n = 1; n <= ${steps}; n++) {
   var hit = { left: false, right: false, up: false, down: false, a: false };
   if (n % 6 === 0) ["left", "right", "up", "down", "a"].forEach(function (k) { var on = keys() < 0.3; if (on && !held[k]) hit[k] = true; held[k] = on; });
-  var next = g.step(s, { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, hit: hit }, rng);
+  // A game with pointer: true is also tapped and dragged all over the board.
+  var touch = { x: ptr.x, y: ptr.y, down: ptr.down, hit: false, up: false, fromX: ptr.fromX, fromY: ptr.fromY };
+  if (g.pointer === true && n % 4 === 0) {
+    var was = ptr.down;
+    ptr.x = touch.x = Math.round(keys() * Number(g.width));
+    ptr.y = touch.y = Math.round(keys() * Number(g.height));
+    ptr.down = touch.down = keys() < 0.4;
+    touch.hit = ptr.down && !was;
+    if (touch.hit) { ptr.fromX = touch.fromX = ptr.x; ptr.fromY = touch.fromY = ptr.y; }
+    touch.up = was && !ptr.down;
+  }
+  var next = g.step(s, { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, hit: hit, pointer: touch }, rng);
   if (next) s = next;
   if (!s || typeof s !== "object") return { problems: ["step must return the state, an object (step " + n + ")."] };
   if (s.score === undefined || !isFinite(Number(s.score))) return { problems: ["state.score must be a number (step " + n + ")."] };

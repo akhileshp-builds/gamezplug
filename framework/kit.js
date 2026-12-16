@@ -547,10 +547,835 @@
     return s;
   }
 
+  // ---- Pointer: taps, drags and swipes on the board (for a game with pointer: true) ----
+
+  /** Whether the pointer is over a box { x, y, w, h }. */
+  function inside(p, b) {
+    return Boolean(p && b) && p.x >= b.x && p.x < b.x + b.w && p.y >= b.y && p.y < b.y + b.h;
+  }
+  /**
+   * What the player's finger just did: "left", "right", "up" or "down" for a swipe, "tap" for a press that hardly
+   * moved, "" while nothing ended. Call it with input.pointer; `min` is how far a swipe travels, in the game's
+   * units (12).
+   */
+  function swipe(p, min) {
+    if (!p || !p.up) return "";
+    var dx = p.x - p.fromX;
+    var dy = p.y - p.fromY;
+    min = Number(min) || 12;
+    if (!(Math.abs(dx) >= min) && !(Math.abs(dy) >= min)) return "tap";
+    return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : dy > 0 ? "down" : "up";
+  }
+  var pointer = Object.freeze({ inside: inside, swipe: swipe });
+
+  // ---- Physics and tile maps: the vocabulary of Phaser's Arcade Physics and Kaplay, as arithmetic on plain data ----
+  //
+  // A body is an object in the game's state, a map is a list of strings. Speeds are in units a second, as in those
+  // engines; physics.step moves a body by one step (1/60 s) and stops it against the map's solid tiles.
+
+  /** A body: a box with a speed. Options: gravity (units a second, squared), maxFall, bounce (0 to 1). */
+  function body(x, y, w, h, o) {
+    o = o || {};
+    return { x: x, y: y, w: w, h: h, vx: 0, vy: 0, gravity: Number(o.gravity) || 0, maxFall: Number(o.maxFall) || 0, bounce: clamp(Number(o.bounce) || 0, 0, 1), on: { left: false, right: false, up: false, down: false } };
+  }
+  /** A tile map from rows of characters, each tile `size` units. `solid` holds the characters a body cannot pass. */
+  function tilemap(rows, size, solid) {
+    var cols = 0;
+    for (var i = 0; i < rows.length; i++) cols = Math.max(cols, rows[i].length);
+    return { cells: rows, size: size, solid: solid === undefined ? "#" : String(solid), cols: cols, rows: rows.length, w: cols * size, h: rows.length * size };
+  }
+  /** The character at a cell; " " outside the map. */
+  function tileAt(map, cx, cy) {
+    var row = map.cells[cy];
+    return (row && row[cx]) || " ";
+  }
+  // The sides of the map are walls; above and below it are open (a body can fall out of the bottom).
+  function solidAt(map, cx, cy) {
+    if (cx < 0 || cx >= map.cols) return true;
+    if (cy < 0 || cy >= map.rows) return false;
+    return map.solid.indexOf(tileAt(map, cx, cy)) >= 0;
+  }
+  function settle(b, map, axis) {
+    var s = map.size;
+    var x1 = Math.floor((b.x + b.w - 0.001) / s);
+    var y1 = Math.floor((b.y + b.h - 0.001) / s);
+    for (var cy = Math.floor(b.y / s); cy <= y1; cy++) {
+      for (var cx = Math.floor(b.x / s); cx <= x1; cx++) {
+        if (!solidAt(map, cx, cy)) continue;
+        if (axis === "x") {
+          if (b.vx > 0) { b.x = cx * s - b.w; b.on.right = true; }
+          else if (b.vx < 0) { b.x = (cx + 1) * s; b.on.left = true; }
+          else continue;
+          b.vx = b.bounce ? -b.vx * b.bounce : 0;
+        } else {
+          if (b.vy > 0) { b.y = cy * s - b.h; b.on.down = true; }
+          else if (b.vy < 0) { b.y = (cy + 1) * s; b.on.up = true; }
+          else continue;
+          b.vy = b.bounce ? -b.vy * b.bounce : 0;
+        }
+        return;
+      }
+    }
+  }
+  /** One step of a body: gravity, movement, and stopping against the map's solid tiles (map is optional). Sets body.on. */
+  function bodyStep(b, map) {
+    b.vy += b.gravity / 60;
+    if (b.maxFall && b.vy > b.maxFall) b.vy = b.maxFall;
+    b.on = { left: false, right: false, up: false, down: false };
+    // No faster than a tile a step, so a body never passes through one.
+    var cap = map ? map.size * 59 : Infinity;
+    b.x += clamp(b.vx, -cap, cap) / 60;
+    if (map) settle(b, map, "x");
+    b.y += clamp(b.vy, -cap, cap) / 60;
+    if (map) settle(b, map, "y");
+    return b;
+  }
+  /** The boxes of a list that a body overlaps. */
+  function hits(b, list) {
+    return list.filter(function (o) {
+      return overlap(b, o);
+    });
+  }
+  /** Where a character is in the map: [{ x, y, cx, cy }], in units and in cells. */
+  function tileFind(map, ch) {
+    var out = [];
+    for (var cy = 0; cy < map.rows; cy++) for (var cx = 0; cx < map.cols; cx++) if (tileAt(map, cx, cy) === ch) out.push({ x: cx * map.size, y: cy * map.size, cx: cx, cy: cy });
+    return out;
+  }
+  /** The tiles a box touches: [{ ch, x, y, cx, cy }]. For hazards and pickups that are tiles. */
+  function touching(b, map) {
+    var s = map.size;
+    var out = [];
+    for (var cy = Math.floor(b.y / s); cy <= Math.floor((b.y + b.h - 0.001) / s); cy++) {
+      for (var cx = Math.floor(b.x / s); cx <= Math.floor((b.x + b.w - 0.001) / s); cx++) {
+        var ch = tileAt(map, cx, cy);
+        if (ch !== " ") out.push({ ch: ch, x: cx * s, y: cy * s, cx: cx, cy: cy });
+      }
+    }
+    return out;
+  }
+  /** The shapes of the tiles a camera at camX, camY sees: paint(ch, x, y, cx, cy) returns the shapes of one tile. */
+  function tileView(map, camX, camY, w, h, paint) {
+    var s = map.size;
+    var out = [];
+    for (var cy = Math.max(0, Math.floor(camY / s)); cy <= Math.min(map.rows - 1, Math.floor((camY + h) / s)); cy++) {
+      for (var cx = Math.max(0, Math.floor(camX / s)); cx <= Math.min(map.cols - 1, Math.floor((camX + w) / s)); cx++) {
+        var ch = tileAt(map, cx, cy);
+        if (ch === " ") continue;
+        var got = paint(ch, Math.round(cx * s - camX), Math.round(cy * s - camY), cx, cy);
+        if (Array.isArray(got)) for (var i = 0; i < got.length; i++) out.push(got[i]);
+      }
+    }
+    return out;
+  }
+  var physics = Object.freeze({ body: body, step: bodyStep, hits: hits });
+  var tiles = Object.freeze({ map: tilemap, at: tileAt, find: tileFind, touching: touching, view: tileView });
+
+  // ---- Pixel art: sprites written as text, painted as "rect" shapes (the way of PICO-8 and TIC-80) ----
+
+  /** A sprite from rows of characters and a palette { character: colour }. Characters not in the palette are see-through. */
+  function sprite(rows, palette) {
+    var runs = [];
+    var w = 0;
+    for (var y = 0; y < rows.length; y++) {
+      var row = String(rows[y]);
+      w = Math.max(w, row.length);
+      var x = 0;
+      while (x < row.length) {
+        var c = Object.hasOwn(palette, row[x]) ? palette[row[x]] : "";
+        if (!c) { x++; continue; }
+        var n = 1;
+        while (x + n < row.length && row[x + n] === row[x]) n++;
+        runs.push([x, y, n, c]);
+        x += n;
+      }
+    }
+    return { w: w, h: rows.length, runs: runs };
+  }
+  /** The shapes of a sprite with its corner at x, y. Options: scale (1), flip (mirrored left to right). */
+  function spriteDraw(sp, x, y, o) {
+    o = o || {};
+    var k = Number(o.scale) || 1;
+    return sp.runs.map(function (r) {
+      var rx = o.flip ? sp.w - r[0] - r[2] : r[0];
+      return ["rect", Math.round((x + rx * k) * 100) / 100, Math.round((y + r[1] * k) * 100) / 100, r[2] * k, k, r[3]];
+    });
+  }
+  var pixel = Object.freeze({ sprite: sprite, draw: spriteDraw });
+
+  /** The curves a tween uses, t from 0 to 1: kit.lerp(a, b, kit.ease.out(t)). */
+  var ease = Object.freeze({
+    in: function (t) { t = clamp(t, 0, 1); return t * t; },
+    out: function (t) { t = clamp(t, 0, 1); return 1 - (1 - t) * (1 - t); },
+    inOut: function (t) { t = clamp(t, 0, 1); return t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t); },
+    back: function (t) { t = clamp(t, 0, 1); return 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2); },
+    bounce: function (t) {
+      t = clamp(t, 0, 1);
+      if (t < 1 / 2.75) return 7.5625 * t * t;
+      if (t < 2 / 2.75) return 7.5625 * (t -= 1.5 / 2.75) * t + 0.75;
+      if (t < 2.5 / 2.75) return 7.5625 * (t -= 2.25 / 2.75) * t + 0.9375;
+      return 7.5625 * (t -= 2.625 / 2.75) * t + 0.984375;
+    },
+  });
+
+  // ---- Rules: grid puzzles written as rewrite rules, the way of PuzzleScript ----
+  //
+  // A puzzle is data: objects in collision layers, a legend for the level maps, rules such as
+  // "[ > player | crate ] -> [ > player | > crate ]" and win conditions such as "all target on crate".
+  // rules.compile reads it once; a board is plain data in the game's state; rules.move plays one turn.
+  // It is a subset of PuzzleScript (framework/README.md says which parts), not the whole language.
+
+  var WAYS = { up: [0, -1], right: [1, 0], down: [0, 1], left: [-1, 0] };
+  var ROUND = ["up", "right", "down", "left"];
+  var MODS = [">", "<", "^", "v", "up", "down", "left", "right", "action", "stationary", "moving", "no"];
+  function rulesError(m) {
+    throw new Error("kit.rules: " + m);
+  }
+  function quarter(dir, n) {
+    return ROUND[(ROUND.indexOf(dir) + n + 4) % 4];
+  }
+  function facing(mod, d) {
+    if (mod === ">") return d;
+    if (mod === "<") return quarter(d, 2);
+    if (mod === "^") return quarter(d, -1);
+    if (mod === "v") return quarter(d, 1);
+    return mod;
+  }
+  function patternsOf(text, c, where) {
+    var out = [];
+    String(text).replace(/\[([^\]]*)\]/g, function (all, innards) {
+      out.push(innards.split("|").map(function (cell) {
+        var terms = [];
+        var mod = "";
+        cell.trim().split(/\s+/).filter(Boolean).forEach(function (word) {
+          var w = word.toLowerCase();
+          if (MODS.indexOf(w) >= 0) {
+            if (mod) rulesError('"' + mod + " " + w + '" has two modifiers in a row in ' + where);
+            mod = w;
+            return;
+          }
+          if (!c.names[w]) rulesError('"' + word + '" is not an object or a group, in ' + where);
+          terms.push({ mod: mod, name: w });
+          mod = "";
+        });
+        if (mod) rulesError('"' + mod + '" has no object after it in ' + where);
+        return terms;
+      }));
+      return "";
+    });
+    return out;
+  }
+  function parseRule(text, c) {
+    var where = 'the rule "' + text + '"';
+    var parts = String(text).split("->");
+    if (parts.length !== 2) rulesError(where + " needs one ->");
+    var open = parts[0].indexOf("[");
+    if (open < 0) rulesError(where + " needs a [ pattern ] before ->");
+    var head = parts[0].slice(0, open).trim().toLowerCase().split(/\s+/).filter(Boolean);
+    var dirs = ROUND;
+    var late = false;
+    head.forEach(function (w) {
+      if (w === "late") late = true;
+      else if (WAYS[w]) dirs = [w];
+      else if (w === "horizontal") dirs = ["left", "right"];
+      else if (w === "vertical") dirs = ["up", "down"];
+      else rulesError('"' + w + '" is not late, a direction, horizontal or vertical, in ' + where);
+    });
+    var lhs = patternsOf(parts[0].slice(open), c, where);
+    var rhs = patternsOf(parts[1], c, where);
+    var cmds = parts[1].slice(parts[1].lastIndexOf("]") + 1).trim().toLowerCase().split(/\s+/).filter(Boolean);
+    cmds.forEach(function (w) {
+      if (w !== "cancel" && w !== "win" && SOUNDS.indexOf(w) < 0) rulesError('"' + w + '" is not cancel, win or a sound, in ' + where);
+    });
+    if (rhs.length && rhs.length !== lhs.length) rulesError(where + " needs as many [ patterns ] after -> as before it");
+    var relative = false;
+    var wide = false;
+    lhs.forEach(function (p, i) {
+      if (p.length > 1) wide = true;
+      if (rhs.length && rhs[i].length !== p.length) rulesError(where + " needs as many cells after -> as before it");
+      p.concat(rhs.length ? rhs[i] : []).forEach(function (cell, k) {
+        cell.forEach(function (t) {
+          if (/^[<>^v]$/.test(t.mod)) relative = true;
+          // A group on the right stands for the object it matched on the left of the same cell.
+          if (rhs.length && k >= p.length && t.mod !== "no" && c.names[t.name].length > 1 && !p[k - p.length].some(function (l) { return l.name === t.name && l.mod !== "no"; })) rulesError('the group "' + t.name + '" after -> must also be before it in the same cell, in ' + where);
+        });
+      });
+    });
+    // A rule of single cells with no relative arrows reads the same every way round.
+    if (!wide && !relative && dirs.length > 1) dirs = ["right"];
+    return { late: late, dirs: dirs, lhs: lhs, rhs: rhs, cmds: cmds };
+  }
+  function parseWin(text, c) {
+    var m = /^\s*(all|some|no)\s+(\S+)(?:\s+on\s+(\S+))?\s*$/i.exec(String(text));
+    if (!m) rulesError('the win condition "' + text + '" must read "all A on B", "some A", "some A on B", "no A" or "no A on B"');
+    var a = m[2].toLowerCase();
+    var b = m[3] ? m[3].toLowerCase() : "";
+    if (!c.names[a] || (b && !c.names[b])) rulesError('the win condition "' + text + '" names something that is not an object or a group');
+    if (m[1].toLowerCase() === "all" && !b) rulesError('the win condition "' + text + '" needs "on"');
+    return { kind: m[1].toLowerCase(), a: a, b: b };
+  }
+  /**
+   * Reads a puzzle: { layers: [[names...], ...] (bottom first; two objects of one layer never share a cell),
+   * groups: { name: [objects] }, legend: { character: "objects in the cell" }, player: "player", rules: [...],
+   * win: [...], levels: [[rows...], ...] }. Throws an Error that says what is wrong.
+   */
+  function rulesCompile(def) {
+    def = def || {};
+    var c = { layerOf: {}, names: {}, layers: 0, legend: {}, player: String(def.player || "player").toLowerCase(), rules: [], win: [], levels: [] };
+    if (!Array.isArray(def.layers) || !def.layers.length) rulesError("layers is required: [[objects of the bottom layer], ...]");
+    def.layers.forEach(function (layer, i) {
+      (Array.isArray(layer) ? layer : [layer]).forEach(function (name) {
+        name = String(name).toLowerCase();
+        if (!/^[a-z][a-z0-9_]*$/.test(name) || MODS.indexOf(name) >= 0) rulesError('"' + name + '" cannot be an object name');
+        if (c.names[name]) rulesError('"' + name + '" is in two layers');
+        c.layerOf[name] = i;
+        c.names[name] = [name];
+      });
+    });
+    c.layers = def.layers.length;
+    Object.keys(def.groups || {}).forEach(function (g) {
+      var name = g.toLowerCase();
+      if (c.names[name] || MODS.indexOf(name) >= 0) rulesError('the group "' + g + '" needs a name of its own');
+      var list = def.groups[g].map(function (o) {
+        o = String(o).toLowerCase();
+        if (c.layerOf[o] === undefined) rulesError('the group "' + g + '" lists "' + o + '", which is not an object');
+        return o;
+      });
+      c.names[name] = list;
+    });
+    if (!c.names[c.player]) rulesError('player "' + c.player + '" is not an object or a group');
+    Object.keys(def.legend || {}).forEach(function (ch) {
+      if (ch.length !== 1) rulesError('the legend key "' + ch + '" must be one character');
+      c.legend[ch] = String(def.legend[ch]).toLowerCase().split(/\s+/).filter(Boolean).map(function (o) {
+        if (c.layerOf[o] === undefined) rulesError('the legend "' + ch + '" lists "' + o + '", which is not an object');
+        return o;
+      });
+    });
+    c.rules = (def.rules || []).map(function (r) {
+      return parseRule(r, c);
+    });
+    c.win = (def.win || []).map(function (w) {
+      return parseWin(w, c);
+    });
+    c.levels = (def.levels || []).map(function (rows, n) {
+      if (!Array.isArray(rows) || !rows.length) rulesError("level " + (n + 1) + " must be a list of rows");
+      var w = String(rows[0]).length;
+      rows.forEach(function (row) {
+        if (String(row).length !== w) rulesError("level " + (n + 1) + " has rows of different lengths");
+        String(row).split("").forEach(function (ch) {
+          if (!c.legend[ch]) rulesError('level ' + (n + 1) + ' uses "' + ch + '", which is not in the legend');
+        });
+      });
+      if (w > 40 || rows.length > 40) rulesError("level " + (n + 1) + " is larger than 40 by 40");
+      return rows.map(String);
+    });
+    if (!c.levels.length) rulesError("levels is required");
+    return c;
+  }
+  /** A board for a level (from 0), as plain data for the state. */
+  function rulesLoad(c, level) {
+    var rows = c.levels[clamp(Math.floor(Number(level) || 0), 0, c.levels.length - 1)];
+    var b = { w: rows[0].length, h: rows.length, cells: [], moves: [], undo: [], won: false, turns: 0 };
+    for (var y = 0; y < b.h; y++) {
+      for (var x = 0; x < b.w; x++) {
+        var cell = [];
+        var move = [];
+        for (var l = 0; l < c.layers; l++) { cell.push(""); move.push(""); }
+        c.legend[rows[y][x]].forEach(function (o) {
+          cell[c.layerOf[o]] = o;
+        });
+        b.cells.push(cell);
+        b.moves.push(move);
+      }
+    }
+    return b;
+  }
+  function held(c, b, i, name) {
+    var list = c.names[name];
+    for (var k = 0; k < list.length; k++) if (b.cells[i][c.layerOf[list[k]]] === list[k]) return list[k];
+    return "";
+  }
+  // The objects a cell's terms matched, one per term ("" for a "no" term), or null when the cell does not match.
+  function cellMatch(c, b, i, terms, d) {
+    var got = [];
+    for (var t = 0; t < terms.length; t++) {
+      var term = terms[t];
+      var o = held(c, b, i, term.name);
+      if (term.mod === "no") {
+        if (o) return null;
+        got.push("");
+        continue;
+      }
+      if (!o) return null;
+      var m = b.moves[i][c.layerOf[o]];
+      if (term.mod === "stationary" ? m : term.mod === "moving" ? !m || m === "action" : term.mod && m !== facing(term.mod, d)) return null;
+      got.push(o);
+    }
+    return got;
+  }
+  function patternAt(c, b, x, y, pattern, d) {
+    var cells = [];
+    for (var k = 0; k < pattern.length; k++) {
+      var cx = x + WAYS[d][0] * k;
+      var cy = y + WAYS[d][1] * k;
+      if (cx < 0 || cy < 0 || cx >= b.w || cy >= b.h) return null;
+      var got = cellMatch(c, b, cy * b.w + cx, pattern[k], d);
+      if (!got) return null;
+      cells.push({ i: cy * b.w + cx, got: got });
+    }
+    return cells;
+  }
+  function patternAnywhere(c, b, pattern, d) {
+    for (var y = 0; y < b.h; y++) for (var x = 0; x < b.w; x++) {
+      var m = patternAt(c, b, x, y, pattern, d);
+      if (m) return m;
+    }
+    return null;
+  }
+  function put(b, i, l, o, m) {
+    if (b.cells[i][l] === o && (m === null || b.moves[i][l] === m)) return false;
+    b.cells[i][l] = o;
+    if (m !== null) b.moves[i][l] = m;
+    return true;
+  }
+  // Rewrites the matched cells as the rule's right side says; true when the board changed.
+  function rewrite(c, b, rule, found, d) {
+    var changed = false;
+    found.forEach(function (cells, p) {
+      cells.forEach(function (cell, k) {
+        var left = rule.lhs[p][k];
+        var right = rule.rhs[p][k];
+        left.forEach(function (t, n) {
+          if (t.mod === "no" || right.some(function (r) { return r.name === t.name && r.mod !== "no"; })) return;
+          if (put(b, cell.i, c.layerOf[cell.got[n]], "", "")) changed = true;
+        });
+        right.forEach(function (r) {
+          if (r.mod === "no") {
+            var gone = held(c, b, cell.i, r.name);
+            if (gone && put(b, cell.i, c.layerOf[gone], "", "")) changed = true;
+            return;
+          }
+          var o = r.name;
+          var from = -1;
+          left.forEach(function (t, n) { if (t.name === r.name && t.mod !== "no") from = n; });
+          if (from >= 0) o = cell.got[from];
+          var l = c.layerOf[o];
+          var fresh = b.cells[cell.i][l] !== o;
+          var m = r.mod === "stationary" ? "" : r.mod ? facing(r.mod, d) : fresh || (from >= 0 && left[from].mod) ? "" : null;
+          if (put(b, cell.i, l, o, m)) changed = true;
+        });
+      });
+    });
+    return changed;
+  }
+  function runRules(c, b, late, cmds) {
+    c.rules.forEach(function (rule) {
+      if (rule.late !== late) return;
+      for (var pass = 0; pass < 60; pass++) {
+        var changed = false;
+        for (var di = 0; di < rule.dirs.length; di++) {
+          var d = rule.dirs[di];
+          for (var y = 0; y < b.h; y++) for (var x = 0; x < b.w; x++) {
+            var first = patternAt(c, b, x, y, rule.lhs[0], d);
+            if (!first) continue;
+            var found = [first];
+            // Further patterns are conditions: each is matched wherever it first fits.
+            for (var p = 1; p < rule.lhs.length && found; p++) {
+              var more = patternAnywhere(c, b, rule.lhs[p], d);
+              if (more) found.push(more);
+              else found = null;
+            }
+            if (!found) continue;
+            rule.cmds.forEach(function (w) { if (cmds.indexOf(w) < 0) cmds.push(w); });
+            if (rule.rhs.length && rewrite(c, b, rule, found, d)) changed = true;
+          }
+        }
+        if (!changed) break;
+      }
+    });
+  }
+  // Moves everything that wants to move and can: a cell of a layer holds one object, and the edge is a wall.
+  function resolve(b) {
+    var again = true;
+    while (again) {
+      again = false;
+      for (var i = 0; i < b.cells.length; i++) {
+        for (var l = 0; l < b.cells[i].length; l++) {
+          var m = b.moves[i][l];
+          if (!m || m === "action") continue;
+          var x = (i % b.w) + WAYS[m][0];
+          var y = Math.floor(i / b.w) + WAYS[m][1];
+          if (x < 0 || y < 0 || x >= b.w || y >= b.h) { b.moves[i][l] = ""; continue; }
+          var to = y * b.w + x;
+          if (b.cells[to][l]) continue;
+          b.cells[to][l] = b.cells[i][l];
+          b.cells[i][l] = "";
+          b.moves[i][l] = "";
+          again = true;
+        }
+      }
+    }
+    b.moves.forEach(function (move) {
+      for (var l = 0; l < move.length; l++) move[l] = "";
+    });
+  }
+  function winMet(c, b, w) {
+    var all = true;
+    var some = false;
+    for (var i = 0; i < b.cells.length; i++) {
+      if (!held(c, b, i, w.a)) continue;
+      if (!w.b || held(c, b, i, w.b)) some = true;
+      else all = false;
+    }
+    return w.kind === "all" ? all : w.kind === "some" ? some : !some;
+  }
+  /**
+   * One turn: the player goes "up", "down", "left" or "right" (or presses "action"), the rules run, things move, the
+   * late rules run. Returns { moved, won, sounds }: whether anything changed, whether the level is won, and the sounds
+   * the rules asked for (pass each to kit.sfx).
+   */
+  function rulesMove(c, b, dir) {
+    var out = { moved: false, won: b.won, sounds: [] };
+    if (b.won || (!WAYS[dir] && dir !== "action")) return out;
+    var before = b.cells.map(function (cell) { return cell.slice(); });
+    for (var i = 0; i < b.cells.length; i++) {
+      var o = held(c, b, i, c.player);
+      if (o) b.moves[i][c.layerOf[o]] = dir;
+    }
+    var cmds = [];
+    runRules(c, b, false, cmds);
+    resolve(b);
+    runRules(c, b, true, cmds);
+    resolve(b);
+    var changed = b.cells.some(function (cell, n) {
+      return cell.some(function (o, l) { return o !== before[n][l]; });
+    });
+    if (cmds.indexOf("cancel") >= 0) {
+      b.cells = before;
+      return out;
+    }
+    if (changed) {
+      b.undo.push(before);
+      if (b.undo.length > 100) b.undo.shift();
+      b.turns++;
+    }
+    b.won = cmds.indexOf("win") >= 0 || (c.win.length > 0 && c.win.every(function (w) { return winMet(c, b, w); }));
+    out.moved = changed;
+    out.won = b.won;
+    out.sounds = cmds.filter(function (w) { return SOUNDS.indexOf(w) >= 0; });
+    return out;
+  }
+  /** Takes the last turn back; false when there is none. */
+  function rulesUndo(b) {
+    if (!b.undo.length) return false;
+    b.cells = b.undo.pop();
+    b.won = false;
+    b.turns = Math.max(0, b.turns - 1);
+    return true;
+  }
+  /** Calls fn(name, cx, cy, layer) for every object on the board, the bottom layer first: the order to draw in. */
+  function rulesEach(b, fn) {
+    var layers = b.cells.length ? b.cells[0].length : 0;
+    for (var l = 0; l < layers; l++) for (var i = 0; i < b.cells.length; i++) if (b.cells[i][l]) fn(b.cells[i][l], i % b.w, Math.floor(i / b.w), l);
+  }
+  /** How many cells hold an object (or one of a group). */
+  function rulesCount(c, b, name) {
+    var n = 0;
+    name = String(name).toLowerCase();
+    if (!c.names[name]) return 0;
+    for (var i = 0; i < b.cells.length; i++) if (held(c, b, i, name)) n++;
+    return n;
+  }
+  var rules = Object.freeze({ compile: rulesCompile, load: rulesLoad, move: rulesMove, undo: rulesUndo, each: rulesEach, count: rulesCount });
+
+  // ---- Story: interactive fiction written in a subset of Ink ----
+  //
+  // story.parse reads the lines once: knots (=== name ===), text, choices (* once, + every time, with a [label] and
+  // an optional {condition}), diverts (-> knot, -> END, {condition: -> knot}), VAR and ~ for variables, and
+  // {condition: text | other} or {variable} inside text. A tale is plain data in the game's state; story.choose moves it on.
+
+  function storyError(m, line) {
+    throw new Error("kit.story: " + m + (line ? ' (line "' + String(line).trim().slice(0, 60) + '")' : ""));
+  }
+  var OPS = [["||", "or"], ["&&", "and"], ["==", "!=", "<=", ">=", "<", ">"], ["+", "-"], ["*", "/", "%"]];
+  // An expression as a tree: ["num", 2], ["var", "coins"], ["not", a], [">=", a, b].
+  function parseExpr(text, line) {
+    var toks = String(text).match(/\s*(\d+(?:\.\d+)?|[A-Za-z_][A-Za-z0-9_]*|\|\||&&|==|!=|<=|>=|[-+*\/%<>!()])/g);
+    if (!toks || toks.join("").replace(/\s+/g, "") !== String(text).replace(/\s+/g, "")) storyError('cannot read "' + text + '"', line);
+    toks = toks.map(function (t) { return t.trim(); });
+    var at = 0;
+    function level(n) {
+      if (n >= OPS.length) return unary();
+      var a = level(n + 1);
+      while (at < toks.length && OPS[n].indexOf(toks[at]) >= 0) {
+        var op = toks[at++];
+        a = [op === "or" ? "||" : op === "and" ? "&&" : op, a, level(n + 1)];
+      }
+      return a;
+    }
+    function unary() {
+      var t = toks[at++];
+      if (t === undefined) storyError('"' + text + '" ends too soon', line);
+      if (t === "!" || t === "not") return ["not", unary()];
+      if (t === "-") return ["-", ["num", 0], unary()];
+      if (t === "(") {
+        var a = level(0);
+        if (toks[at++] !== ")") storyError('"' + text + '" is missing a )', line);
+        return a;
+      }
+      if (/^\d/.test(t)) return ["num", Number(t)];
+      if (t === "true") return ["num", 1];
+      if (t === "false") return ["num", 0];
+      if (/^[A-Za-z_]/.test(t)) return ["var", t];
+      storyError('"' + t + '" is out of place in "' + text + '"', line);
+    }
+    var tree = level(0);
+    if (at < toks.length) storyError('"' + toks[at] + '" is out of place in "' + text + '"', line);
+    return tree;
+  }
+  // A variable's value, or how many times a knot of that name was visited (as in Ink).
+  function valueOf(e, tale) {
+    if (e[0] === "num") return e[1];
+    if (e[0] === "var") return Object.hasOwn(tale.vars, e[1]) ? tale.vars[e[1]] : Object.hasOwn(tale.seen, e[1]) ? tale.seen[e[1]] : 0;
+    if (e[0] === "not") return valueOf(e[1], tale) ? 0 : 1;
+    var a = valueOf(e[1], tale);
+    if (e[0] === "||") return a ? a : valueOf(e[2], tale);
+    if (e[0] === "&&") return a ? valueOf(e[2], tale) : 0;
+    var b = valueOf(e[2], tale);
+    if (e[0] === "+") return a + b;
+    if (e[0] === "-") return a - b;
+    if (e[0] === "*") return a * b;
+    if (e[0] === "/") return b ? a / b : 0;
+    if (e[0] === "%") return b ? a % b : 0;
+    if (e[0] === "==") return a === b ? 1 : 0;
+    if (e[0] === "!=") return a !== b ? 1 : 0;
+    if (e[0] === "<") return a < b ? 1 : 0;
+    if (e[0] === ">") return a > b ? 1 : 0;
+    if (e[0] === "<=") return a <= b ? 1 : 0;
+    return a >= b ? 1 : 0;
+  }
+  // Text with {condition: this | that} and {value} in it, as parts to put together when it is shown.
+  function parseText(text, line) {
+    var parts = [];
+    var rest = String(text);
+    while (rest) {
+      var open = rest.indexOf("{");
+      if (open < 0) { parts.push(rest); break; }
+      var close = rest.indexOf("}", open);
+      if (close < 0) storyError("a { is never closed", line);
+      if (open) parts.push(rest.slice(0, open));
+      var inner = rest.slice(open + 1, close);
+      var colon = inner.indexOf(":");
+      if (colon < 0) parts.push(["val", parseExpr(inner, line)]);
+      else {
+        var sides = inner.slice(colon + 1).split("|");
+        parts.push(["if", parseExpr(inner.slice(0, colon), line), sides[0], sides.length > 1 ? sides.slice(1).join("|") : ""]);
+      }
+      rest = rest.slice(close + 1);
+    }
+    return parts;
+  }
+  function showText(parts, tale) {
+    return parts.map(function (p) {
+      if (typeof p === "string") return p;
+      if (p[0] === "val") return String(Math.round(valueOf(p[1], tale) * 100) / 100);
+      return valueOf(p[1], tale) ? p[2] : p[3];
+    }).join("").replace(/\s+/g, " ").trim();
+  }
+  /** Reads a story from its lines (or one text with line breaks). Throws an Error that says what is wrong. */
+  function storyParse(lines) {
+    if (!Array.isArray(lines)) lines = String(lines).split("\n");
+    var st = { vars: {}, knots: {}, first: "" };
+    var knot = null;
+    var into = null; // the list that the next line is added to: the knot's own, or a choice's
+    var diverts = [];
+    var content = function (text, line) {
+      // {condition: -> knot} on a line of its own goes there only when the condition holds.
+      var when = /^\{([^:{}]+):\s*->\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}$/.exec(text.trim());
+      if (when) {
+        into.push(["go", when[2], parseExpr(when[1], line)]);
+        diverts.push([when[2], line]);
+        return;
+      }
+      var m = /^(.*?)\s*->\s*([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(text);
+      var words = m ? m[1] : text;
+      if (words.trim()) into.push(["text", parseText(words, line)]);
+      if (m) {
+        into.push(["go", m[2]]);
+        diverts.push([m[2], line]);
+      }
+    };
+    lines.forEach(function (raw) {
+      var line = String(raw).replace(/\/\/.*$/, "").trim();
+      if (!line) return;
+      var m;
+      if ((m = /^VAR\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/.exec(line))) {
+        st.vars[m[1]] = valueOf(parseExpr(m[2], line), { vars: st.vars, seen: {} });
+        return;
+      }
+      if ((m = /^={2,}\s*([A-Za-z_][A-Za-z0-9_]*)\s*=*$/.exec(line))) {
+        if (st.knots[m[1]] || m[1] === "END") storyError('the knot "' + m[1] + '" is there twice, or is END', line);
+        knot = st.knots[m[1]] = { lines: [], choices: [] };
+        into = knot.lines;
+        if (!st.first) st.first = m[1];
+        return;
+      }
+      if (!knot) storyError("the story must start with a knot: === name ===", line);
+      if ((m = /^~\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/.exec(line))) {
+        into.push(["set", m[1], parseExpr(m[2], line)]);
+        return;
+      }
+      if ((m = /^([*+])\s*(?:\{([^}]*)\}\s*)?(.*)$/.exec(line))) {
+        var rest = m[3];
+        var label = /^\[([^\]]*)\]\s*(.*)$/.exec(rest);
+        var choice = { once: m[1] === "*", cond: m[2] ? parseExpr(m[2], line) : null, label: null, body: [] };
+        knot.choices.push(choice);
+        into = choice.body;
+        if (label) {
+          choice.label = parseText(label[1], line);
+          content(label[2], line);
+        } else {
+          var plain = /^(.*?)\s*(->\s*[A-Za-z_][A-Za-z0-9_]*)?\s*$/.exec(rest);
+          choice.label = parseText(plain[1], line);
+          content(rest, line);
+        }
+        if (!choice.label.length) storyError("a choice needs words", line);
+        return;
+      }
+      content(line, line);
+    });
+    if (!st.first) storyError("the story has no knots");
+    diverts.forEach(function (d) {
+      if (d[0] !== "END" && !st.knots[d[0]]) storyError('-> ' + d[0] + " goes to a knot that is not there", d[1]);
+    });
+    return st;
+  }
+  // Runs a list of lines; returns the knot to go to next, "END", or "" when the list ran out.
+  function runLines(list, tale) {
+    for (var i = 0; i < list.length; i++) {
+      var op = list[i];
+      if (op[0] === "text") {
+        var t = showText(op[1], tale);
+        if (t) tale.text.push(t);
+      } else if (op[0] === "set") tale.vars[op[1]] = valueOf(op[2], tale);
+      else if (op[0] === "go" && (!op[2] || valueOf(op[2], tale))) return op[1];
+    }
+    return "";
+  }
+  function offer(st, tale) {
+    tale.choices = [];
+    st.knots[tale.knot].choices.forEach(function (ch, i) {
+      if (ch.once && tale.used[tale.knot + "/" + i]) return;
+      if (ch.cond && !valueOf(ch.cond, tale)) return;
+      tale.choices.push({ label: showText(ch.label, tale), i: i });
+    });
+    if (!tale.choices.length) tale.ended = true;
+  }
+  function goTo(st, tale, knot) {
+    for (var hops = 0; hops < 50 && knot; hops++) {
+      if (knot === "END") {
+        tale.ended = true;
+        tale.choices = [];
+        return;
+      }
+      tale.knot = knot;
+      tale.seen[knot] = (tale.seen[knot] || 0) + 1;
+      knot = runLines(st.knots[knot].lines, tale);
+    }
+    offer(st, tale);
+  }
+  /** A tale at the start of a story: { text: [paragraphs], choices: [{ label }], vars, ended }, plain data for the state. */
+  function storyBegin(st) {
+    var tale = { knot: "", vars: {}, seen: {}, used: {}, text: [], choices: [], ended: false, turns: 0 };
+    for (var k in st.vars) if (Object.hasOwn(st.vars, k)) tale.vars[k] = st.vars[k];
+    goTo(st, tale, st.first);
+    return tale;
+  }
+  /**
+   * Takes choice n of tale.choices. The tale's text becomes what follows. A choice whose lines end without a divert
+   * comes back to the same knot's remaining choices; the story ends at -> END or when no choice is left.
+   */
+  function storyChoose(st, tale, n) {
+    var pick = tale.choices[n];
+    if (tale.ended || !pick) return tale;
+    var from = tale.knot;
+    var ch = st.knots[from].choices[pick.i];
+    if (ch.once) tale.used[from + "/" + pick.i] = true;
+    tale.text = [];
+    tale.turns++;
+    var next = runLines(ch.body, tale);
+    if (next) goTo(st, tale, next);
+    else offer(st, tale);
+    return tale;
+  }
+  /** Text broken into lines of at most `chars` characters, at spaces. */
+  function wrap(text, chars) {
+    chars = clamp(Math.floor(Number(chars) || 40), 4, 60);
+    var out = [];
+    var line = "";
+    String(text).split(/\s+/).filter(Boolean).forEach(function (word) {
+      while (word.length > chars) {
+        if (line) { out.push(line); line = ""; }
+        out.push(word.slice(0, chars));
+        word = word.slice(chars);
+      }
+      if (line && line.length + 1 + word.length > chars) { out.push(line); line = word; }
+      else line = line ? line + " " + word : word;
+    });
+    if (line) out.push(line);
+    return out;
+  }
+  /**
+   * A tale as a page: its text at the top of the box { x, y, w, h } and its choices as buttons at the bottom.
+   * Options: size (11), pick (the highlighted choice), ink, muted, fill, accent (colours). Returns { shapes, boxes }:
+   * boxes[n] is the button of choice n, for kit.pointer.inside.
+   */
+  function storyView(tale, box, o) {
+    o = o || {};
+    var size = Number(o.size) || 11;
+    var chars = Math.floor((box.w - 16) / (size * 0.54));
+    var lineH = Math.round(size * 1.45);
+    var shapes = [];
+    var boxes = [];
+    var y = box.y + box.h;
+    for (var n = tale.choices.length - 1; n >= 0; n--) {
+      var lines = wrap(tale.choices[n].label, chars - 2).slice(0, 3);
+      var h = lines.length * lineH + 10;
+      y -= h + 6;
+      boxes[n] = { x: box.x, y: y, w: box.w, h: h };
+    }
+    boxes.forEach(function (b, k) {
+      var on = k === o.pick;
+      shapes.push(["rect", b.x, b.y, b.w, b.h, on ? o.accent || "a1" : o.fill || "card2", 6]);
+      wrap(tale.choices[k].label, chars - 2).slice(0, 3).forEach(function (line, r) {
+        shapes.push(["text", b.x + 10, b.y + 5 + lineH * (r + 0.5), line, on ? o.onAccent || "ink" : o.ink || "fg", size, "left"]);
+      });
+    });
+    var all = [];
+    tale.text.forEach(function (para, k) {
+      if (k) all.push("");
+      wrap(para, chars).forEach(function (line) { all.push(line); });
+    });
+    var room = Math.max(1, Math.floor((y - box.y - 4) / lineH));
+    if (all.length > room) all = all.slice(all.length - room);
+    all.forEach(function (line, r) {
+      if (line) shapes.push(["text", box.x + 4, box.y + lineH * (r + 0.5), line, o.ink || "fg", size, "left"]);
+    });
+    return { shapes: shapes, boxes: boxes };
+  }
+  var story = Object.freeze({ parse: storyParse, begin: storyBegin, choose: storyChoose, wrap: wrap, view: storyView });
+
   var kit = {
-    version: 2.1,
+    version: 2.2,
     fx: fx,
     sfx: sfx,
+    pointer: pointer,
+    physics: physics,
+    tiles: tiles,
+    pixel: pixel,
+    ease: ease,
+    rules: rules,
+    story: story,
     sounds: SOUNDS.slice(),
     d3: d3,
     clamp: clamp,
