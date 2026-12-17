@@ -1,0 +1,33 @@
+{
+  "$schema": "../../framework/game.schema.json",
+  "id": "refract",
+  "name": "Refract",
+  "summary": "Turn mirrors to bend every beam into the crystal of its own colour. Forty boards, one rule.",
+  "description": "An emitter on the edge of the board throws a beam of light straight across it, and somewhere on the board sits the one crystal that beam belongs to. Between them stand mirrors, and every mirror can be flipped between two angles, so the beam turns a quarter circle each time it hits one.\n\nTurn the mirrors until every beam reaches its own crystal. Beams pass through each other, bounce off mirrors and stop dead at a wall, and a beam that meets the wrong crystal is lost, so the order of the turns matters.\n\nThe first boards carry a single colour and five squares a side. Then a second colour arrives, the boards grow to six and seven, and walls close off the easy routes. There are forty boards, and the one you reach is kept for the next time.",
+  "category": "puzzle",
+  "tags": ["mirrors", "light", "logic", "levels", "keyboard", "touch"],
+  "author": { "name": "Tamkeen Games", "github": "tamkeengames", "url": "https://tamkeen-games.itch.io/refract" },
+  "version": "1.0.0",
+  "license": "MIT",
+  "instructions": {
+    "goal": "Turn the mirrors so every beam reaches the crystal of its own colour. Clear all forty boards.",
+    "controls": [
+      { "keys": "Tap or click a mirror", "does": "Flip it between its two angles" },
+      { "keys": "Arrow keys", "does": "Move the cursor over the board" },
+      { "keys": "Space or Turn", "does": "Flip the mirror under the cursor" },
+      { "keys": "P or Escape", "does": "Pause" }
+    ],
+    "tips": [
+      "A beam turns a quarter circle at every mirror it meets, and never passes straight through one.",
+      "Two beams can cross in an empty square without touching.",
+      "A beam that hits a crystal of the other colour is lost, so move that crystal's beam first.",
+      "Walls stop a beam dead: they are the quickest way to see which routes are impossible."
+    ]
+  },
+  "theme": "nightfall",
+  "layout": "stacked",
+  "players": 1,
+  "minutes": 10,
+  "art": { "cover": "cover.svg", "alt": "A red beam and a blue beam crossing a dark board of mirrors and walls on their way to two glowing crystals" },
+  "prompts": ["Let's play Refract", "Play a mirror light puzzle", "A beam bending logic game"]
+}
