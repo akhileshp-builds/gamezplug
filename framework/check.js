@@ -4,7 +4,7 @@
 import vm from "node:vm";
 import { svgProblems } from "./svg.js";
 
-export const LIMITS = { code: 48_000, shapes: 4000, playSteps: 3600, playMs: 5000 };
+export const LIMITS = { code: 48_000, shapes: 4000, playSteps: 3600, playMs: 5000, data: 256_000, images: 24, imageBytes: 256_000 };
 export const CATEGORIES = [
   { id: "action", name: "Action" },
   { id: "adventure", name: "Adventure" },
@@ -106,6 +106,63 @@ export function codeProblems(code) {
   return out;
 }
 
+/**
+ * The problems with a game's data.txt: text the game gets as ctx.data, such as a word list or its levels. It is read
+ * as UTF-8 and handed over as it is, so it may hold anything printable, within the size limit.
+ */
+export function dataProblems(data) {
+  if (data === null || data === undefined) return [];
+  if (typeof data !== "string") return ["data.txt is not text."];
+  const out = [];
+  if (data.length > LIMITS.data) out.push(`data.txt is ${data.length} characters; at most ${LIMITS.data}.`);
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffd]/.test(data)) out.push("data.txt must be plain UTF-8 text: no control characters or bytes that are not text.");
+  if (SECRET.test(data)) out.push("data.txt looks like it holds a secret.");
+  return out;
+}
+
+const PICTURE_KINDS = [
+  { ext: ["png"], mime: "image/png", magic: (b) => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) => b[i] === x) },
+  { ext: ["jpg", "jpeg"], mime: "image/jpeg", magic: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { ext: ["webp"], mime: "image/webp", magic: (b) => String.fromCharCode(b[0], b[1], b[2], b[3]) === "RIFF" && String.fromCharCode(b[8], b[9], b[10], b[11]) === "WEBP" },
+];
+export const IMAGE_NAME = /^([a-z0-9-]{1,32})\.(png|jpg|jpeg|webp)$/;
+/**
+ * The problems with a game's images/ folder, and its pictures as data: addresses by name (the name is the file's
+ * name without its extension). `files` is { "<file name>": bytes (a Uint8Array) }.
+ */
+export function gameImages(files) {
+  const problems = [];
+  const images = {};
+  const names = Object.keys(files ?? {}).sort();
+  if (names.length > LIMITS.images) problems.push(`images/ holds ${names.length} files; at most ${LIMITS.images}.`);
+  let total = 0;
+  for (const f of names) {
+    const m = IMAGE_NAME.exec(f);
+    if (!m) {
+      problems.push(`images/${f}: a picture is named with lowercase letters, digits and hyphens, and is .png, .jpg or .webp.`);
+      continue;
+    }
+    const b = files[f];
+    if (!(b instanceof Uint8Array) || b.length < 16) {
+      problems.push(`images/${f} is not a picture.`);
+      continue;
+    }
+    total += b.length;
+    const kind = PICTURE_KINDS.find((k) => k.ext.includes(m[2]));
+    if (!kind.magic(b)) {
+      problems.push(`images/${f} is not a ${m[2] === "jpg" ? "JPEG" : m[2].toUpperCase()} file.`);
+      continue;
+    }
+    if (images[m[1]]) {
+      problems.push(`images/${f}: two pictures are called ${m[1]}.`);
+      continue;
+    }
+    images[m[1]] = `data:${kind.mime};base64,${Buffer.from(b).toString("base64")}`;
+  }
+  if (total > LIMITS.imageBytes) problems.push(`images/ is ${total} bytes; at most ${LIMITS.imageBytes} in all.`);
+  return { problems, images };
+}
+
 /** The game function, as the card wraps it: strict, in a context with nothing of the page or of Node. */
 export function loadGame(code, kitJs, timeout = 1000) {
   const ctx = vm.createContext({});
@@ -118,16 +175,22 @@ export function loadGame(code, kitJs, timeout = 1000) {
  * Plays game.js for a minute of game time with made-up key presses, starting again after each game over, in a
  * sandbox that stops it after 5 seconds. Returns the problems and what happened.
  */
-export function playProblems(code, kitJs, steps = LIMITS.playSteps) {
+export function playProblems(code, kitJs, steps = LIMITS.playSteps, { data = "", images = [] } = {}) {
   const play = `(function () {
 "use strict";
 var game = (function () { "use strict";
 ${code}
 return game; })();
+var gameData = ${JSON.stringify(typeof data === "string" ? data : "").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")};
+var pictures = ${JSON.stringify(images)};
+// The days the checker plays: today and around it, a leap day, the first day and days far off.
+var DAYS = [${dayToday()}, ${dayToday() + 1}, ${dayToday() - 1}, 10285, 0, 20000, 9131, 36524];
+var dayAt = 0;
+var nextDay = function () { return { day: DAYS[dayAt++ % DAYS.length] }; };
 function rngOf(seed) { var a = seed >>> 0; return function () { a = (a + 0x6d2b79f5) >>> 0; var t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 var rng = rngOf(7), keys = rngOf(11);
 var out = [];
-var KINDS = { rect: 6, circle: 5, poly: 8, line: 6, text: 6 };
+var KINDS = { rect: 6, circle: 5, poly: 8, line: 6, text: 6, image: 6 };
 var report = { games: 1, overs: 0, best: 0, shapes: 0, saves: 0 };
 var lastSave;
 // state.save is what the game asks the page to keep: small plain data that start(rand, saved) gets back.
@@ -149,26 +212,29 @@ var saveOf = function (s, at) {
   return "";
 };
 ["dark", "light"].forEach(function (mode) {
-  var g = game({ mode: mode, kit: GamesKit });
+  var g = game({ mode: mode, kit: GamesKit, data: gameData });
   if (!g || typeof g !== "object") { out.push("game(ctx) must return an object with width, height, start, step and draw."); return; }
   ["start", "step", "draw"].forEach(function (k) { if (typeof g[k] !== "function") out.push("game(ctx) must return " + k + " as a function."); });
   ["width", "height"].forEach(function (k) { if (!(Number(g[k]) >= 64 && Number(g[k]) <= (k === "width" ? 480 : 640))) out.push("game(ctx) must return " + k + " as a number from 64 to " + (k === "width" ? 480 : 640) + "."); });
   if (g.controls !== undefined && (!Array.isArray(g.controls) || g.controls.some(function (c) { return ["left", "right", "up", "down", "a"].indexOf(c) < 0; }))) out.push('controls must list some of "left", "right", "up", "down" and "a".');
   if (g.pointer !== undefined && typeof g.pointer !== "boolean") out.push("pointer must be true or false.");
+  if (g.letters !== undefined && typeof g.letters !== "boolean") out.push("letters must be true or false.");
+  if (g.keyboard !== undefined && typeof g.keyboard !== "boolean") out.push("keyboard must be true or false.");
 });
 if (out.length) return { problems: out };
-var g = game({ mode: "dark", kit: GamesKit });
-var held = { left: false, right: false, up: false, down: false, a: false };
+var g = game({ mode: "dark", kit: GamesKit, data: gameData });
+var held = { left: false, right: false, up: false, down: false, a: false, back: false };
 var ptr = { x: 0, y: 0, down: false, fromX: 0, fromY: 0 };
-var s = g.start(rng);
+var s = g.start(rng, null, nextDay());
 var look = function (list, at) {
   if (!Array.isArray(list)) return "draw(state) must return a list of shapes (step " + at + ").";
   if (list.length > ${LIMITS.shapes}) return "draw(state) returned " + list.length + " shapes; at most ${LIMITS.shapes} (step " + at + ").";
   report.shapes = Math.max(report.shapes, list.length);
   for (var i = 0; i < list.length; i++) {
     var c = list[i];
-    if (!Array.isArray(c) || !KINDS[c[0]]) return "draw(state): shape " + i + " is not one of rect, circle, poly, line, text (step " + at + ").";
+    if (!Array.isArray(c) || !KINDS[c[0]]) return "draw(state): shape " + i + " is not one of rect, circle, poly, line, text, image (step " + at + ").";
     if (c.length < KINDS[c[0]]) return "draw(state): a " + c[0] + " needs at least " + KINDS[c[0]] + " values (step " + at + ").";
+    if (c[0] === "image" && pictures.indexOf(c[1]) < 0) return "draw(state): there is no picture called " + JSON.stringify(String(c[1]).slice(0, 40)) + " in images/ (step " + at + ").";
   }
   return "";
 };
@@ -176,8 +242,15 @@ if (!s || typeof s !== "object") return { problems: ["start(rand) must return th
 var bad = look(g.draw(s), 0);
 if (bad) return { problems: [bad] };
 for (var n = 1; n <= ${steps}; n++) {
-  var hit = { left: false, right: false, up: false, down: false, a: false };
+  var hit = { left: false, right: false, up: false, down: false, a: false, back: false };
   if (n % 6 === 0) ["left", "right", "up", "down", "a"].forEach(function (k) { var on = keys() < 0.3; if (on && !held[k]) hit[k] = true; held[k] = on; });
+  // A game with letters: true is also typed at: a letter now and then, and Backspace.
+  var typed = "";
+  if (g.letters === true && n % 3 === 0) {
+    var r = keys();
+    if (r < 0.12) hit.back = true;
+    else typed = "ETAOINSHRDLUCMWFGYPBVKJXQZ".charAt(Math.floor(keys() * (r < 0.8 ? 12 : 26)));
+  }
   // A game with pointer: true is also tapped and dragged all over the board.
   var touch = { x: ptr.x, y: ptr.y, down: ptr.down, hit: false, up: false, fromX: ptr.fromX, fromY: ptr.fromY };
   if (g.pointer === true && n % 4 === 0) {
@@ -189,19 +262,19 @@ for (var n = 1; n <= ${steps}; n++) {
     if (touch.hit) { ptr.fromX = touch.fromX = ptr.x; ptr.fromY = touch.fromY = ptr.y; }
     touch.up = was && !ptr.down;
   }
-  var next = g.step(s, { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, hit: hit, pointer: touch }, rng);
+  var next = g.step(s, { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, back: false, hit: hit, typed: typed, pointer: touch }, rng);
   if (next) s = next;
   if (!s || typeof s !== "object") return { problems: ["step must return the state, an object (step " + n + ")."] };
   if (s.score === undefined || !isFinite(Number(s.score))) return { problems: ["state.score must be a number (step " + n + ")."] };
   if (n % 15 === 0 || s.over) { bad = look(g.draw(s), n) || saveOf(s, n); if (bad) return { problems: [bad] }; }
-  if (s.over) { report.overs++; report.best = Math.max(report.best, Number(s.score) || 0); s = g.start(rng); report.games++; }
+  if (s.over) { report.overs++; report.best = Math.max(report.best, Number(s.score) || 0); s = g.start(rng, lastSave === undefined ? null : JSON.parse(lastSave), nextDay()); report.games++; }
 }
 // A game that saves must start from its own save, and from one it does not know (an older version's, or nonsense).
 if (lastSave !== undefined) {
   var tries = [JSON.parse(lastSave), { unknown: true }, { level: -5, round: 1e9 }, 7, []];
   for (var q = 0; q < tries.length; q++) {
     var again;
-    try { again = g.start(rng, tries[q]); } catch (e) { return { problems: ["start(rand, saved) stopped on " + (q ? "saved data it does not know: check what is in it before using it" : "its own save") + ": " + ((e && e.message) || e)] }; }
+    try { again = g.start(rng, tries[q], nextDay()); } catch (e) { return { problems: ["start(rand, saved) stopped on " + (q ? "saved data it does not know: check what is in it before using it" : "its own save") + ": " + ((e && e.message) || e)] }; }
     if (!again || typeof again !== "object") return { problems: ["start(rand, saved) must return the state, an object."] };
     bad = look(g.draw(again), 0);
     if (bad) return { problems: [bad] };
@@ -220,13 +293,27 @@ return { problems: [], report: report };
   }
 }
 
-/** Every problem with one game: { meta, code, cover } as read from its folder. */
-export function gameProblems({ folder, meta, code, cover, extra = [] }, kitJs, themes, layouts = LAYOUTS) {
-  const out = [...metaProblems(meta, folder, themes, layouts), ...codeProblems(code)];
+/** Today as a day number (days since 1 January 2000, as kit.days counts), for the days the checker plays. */
+function dayToday() {
+  const d = new Date();
+  return Math.round((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(2000, 0, 1)) / 86_400_000);
+}
+
+/** The files a game folder may hold, besides its images/ folder. */
+export const GAME_FILES = ["game.json", "game.js", "cover.svg", "README.md", "data.txt"];
+
+/**
+ * Every problem with one game: { meta, code, cover, data, images } as read from its folder (data: data.txt's text or
+ * null; images: { "<file>": bytes } from images/).
+ */
+export function gameProblems({ folder, meta, code, cover, data = null, images = {}, extra = [] }, kitJs, themes, layouts = LAYOUTS) {
+  const out = [...metaProblems(meta, folder, themes, layouts), ...codeProblems(code), ...dataProblems(data)];
   if (cover === undefined || cover === null) out.push("cover.svg is missing: every game needs artwork (16:9, see docs/artwork.md).");
   else out.push(...svgProblems(cover));
-  for (const f of extra) out.push(`${f} is not part of a game folder (game.json, game.js, cover.svg, README.md).`);
-  if (!out.length) out.push(...playProblems(code, kitJs).problems);
+  const pics = gameImages(images);
+  out.push(...pics.problems);
+  for (const f of extra) out.push(`${f} is not part of a game folder (${GAME_FILES.join(", ")} and images/).`);
+  if (!out.length) out.push(...playProblems(code, kitJs, LIMITS.playSteps, { data: data ?? "", images: Object.keys(pics.images) }).problems);
   return out;
 }
 

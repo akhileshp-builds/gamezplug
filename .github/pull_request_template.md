@@ -22,3 +22,4 @@
 ### For a game
 
 - [ ] `cover.svg` is my own artwork (or openly licensed, credited in `README.md`)
+- [ ] Any `data.txt` and pictures in `images/` are my own work (or openly licensed, credited in `README.md`)

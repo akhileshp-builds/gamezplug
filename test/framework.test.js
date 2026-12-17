@@ -3,8 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import * as checks from "../framework/check.js";
 import { bundle, pluginProblems, readFramework } from "../framework/catalog.js";
-import { LAYOUTS, checkCommunityTheme, layoutRenderProblems, codeProblems, layoutProblems, metaProblems, playProblems, themeImageProblems, themeProblems } from "../framework/check.js";
+import { LAYOUTS, LIMITS, checkCommunityTheme, layoutRenderProblems, codeProblems, layoutProblems, metaProblems, playProblems, themeImageProblems, themeProblems } from "../framework/check.js";
 import { svgProblems } from "../framework/svg.js";
 import { createServer } from "../framework/mcp.js";
 import { cardHtml, layoutCss, styleCss, themeCss } from "../framework/card.js";
@@ -46,7 +49,7 @@ test("a game that never ends a step is stopped", () => {
 });
 
 test("a game that draws something unknown is refused", () => {
-  const bad = ok(`return { width: 100, height: 100, start: function () { return { score: 0 }; }, step: function (s) { return s; }, draw: function () { return [["image", "x"]]; } };`);
+  const bad = ok(`return { width: 100, height: 100, start: function () { return { score: 0 }; }, step: function (s) { return s; }, draw: function () { return [["sprite", "x"]]; } };`);
   assert.match(playProblems(bad, kitJs).problems[0], /not one of rect/);
 });
 
@@ -352,8 +355,8 @@ test("sounds are numbered, capped, known to the runtime and nothing else", async
   vm.runInContext(fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8"), box);
   const { GamesKit: kit, GamesRuntime: rt } = box;
   assert.deepEqual([...kit.sounds].sort(), [...rt.sounds].sort());
-  assert.equal(kit.version, 2.3);
-  assert.equal(rt.version, 2.3);
+  assert.equal(kit.version, 2.4);
+  assert.equal(rt.version, 2.4);
   const s = {};
   kit.sfx(s, "no-such-sound");
   assert.equal(s.effects, undefined);
@@ -672,7 +675,7 @@ test("a game's save is checked: plain, small, and start must take it back", () =
 test("the runtime hands a save to start and reports a new one; the card keeps it", async () => {
   const fs = await import("node:fs");
   const rt = fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8");
-  assert.match(rt, /g\.start\(rand, plain\(saved\)\)/);
+  assert.match(rt, /g\.start\(rand, plain\(saved\), info\(\)\)/);
   assert.match(rt, /o\.onSave\(JSON\.parse\(js\)\)/);
   assert.match(rt, /js\.length > SAVE_MAX/);
   assert.match(rt, /!numbersOnly\(JSON\.parse\(js\), 0\)\) return;/);
@@ -906,4 +909,166 @@ test("the board template passes", async () => {
   assert.deepEqual(codeProblems(code), []);
   assert.deepEqual(playProblems(code, kitJs).problems, []);
   assert.deepEqual(svgProblems(fs.readFileSync(resolve(root, "templates/board/cover.svg"), "utf8")), []);
+});
+
+// ---- Data, pictures, days and letters (kit 2.4) ----
+
+/** A real PNG: one pixel, built here so the test needs no file. */
+async function onePixelPng() {
+  const { deflateSync } = await import("node:zlib");
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (b) => {
+    let c = 0xffffffff;
+    for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const t = Buffer.from(type);
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(Buffer.concat([t, data])));
+    return Buffer.concat([len, t, data, c]);
+  };
+  const ihdr = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0, 255]))), chunk("IEND", Buffer.alloc(0))]));
+}
+
+test("days: dates, labels, the day's own random numbers and streaks", async () => {
+  const kit = await kitOf();
+  assert.deepEqual({ ...kit.days.date(0) }, { year: 2000, month: 1, date: 1, weekday: 5 });
+  assert.equal(kit.days.label(9846), "Wed 16 Dec 2026");
+  assert.equal(kit.days.of(2028, 2, 29) + 1, kit.days.of(2028, 3, 1), "a leap day");
+  for (let d = -40000; d < 60000; d += 37) {
+    const x = kit.days.date(d);
+    const js = new Date(Date.UTC(2000, 0, 1) + d * 86_400_000);
+    assert.deepEqual([x.year, x.month, x.date, x.weekday], [js.getUTCFullYear(), js.getUTCMonth() + 1, js.getUTCDate(), (js.getUTCDay() + 6) % 7]);
+    assert.equal(kit.days.of(x.year, x.month, x.date), d);
+  }
+  const a = kit.days.rand(9846);
+  const b = kit.days.rand(9846);
+  assert.equal(a(), b(), "the same day, the same numbers");
+  assert.notEqual(kit.days.rand(9846)(), kit.days.rand(9847)());
+  assert.notEqual(kit.days.rand(9846, 1)(), kit.days.rand(9846, 2)(), "a salt gives a day more than one puzzle");
+  assert.deepEqual({ ...kit.days.streak(null, 10) }, { day: 10, streak: 1 });
+  assert.deepEqual({ ...kit.days.streak({ day: 9, streak: 4 }, 10) }, { day: 10, streak: 5 });
+  assert.deepEqual({ ...kit.days.streak({ day: 10, streak: 5 }, 10) }, { day: 10, streak: 5 }, "twice on a day counts once");
+  assert.deepEqual({ ...kit.days.streak({ day: 7, streak: 4 }, 10) }, { day: 10, streak: 1 });
+});
+
+test("word lists and parts of data.txt: upper case, no repeats, notes skipped, and no surprises from names", async () => {
+  const kit = await kitOf();
+  const w = kit.words("cat dog\n# a note: not words\nCAT constructor toString x1 ab", { min: 2 });
+  assert.deepEqual([...w.words], ["CAT", "DOG", "CONSTRUCTOR", "TOSTRING", "AB"]);
+  assert.equal(w.has("Cat"), true);
+  assert.equal(w.has("hasOwnProperty"), false);
+  assert.equal(kit.words("toString").has("valueOf"), false);
+  assert.equal(kit.part("[a]\none\ntwo\n[b]\nthree", "a"), "one\ntwo");
+  assert.equal(kit.part("[a]\none", "c"), "");
+});
+
+test("a game's data.txt is checked and reaches the game as ctx.data", () => {
+  const { dataProblems } = checks;
+  assert.deepEqual(dataProblems(null), []);
+  assert.deepEqual(dataProblems("cat\ndog\n"), []);
+  assert.match(dataProblems("x".repeat(256_001)).join(" "), /at most 256000/);
+  assert.match(dataProblems("a\u0000b").join(" "), /plain UTF-8/);
+  assert.match(dataProblems("key ghp_" + "a".repeat(30)).join(" "), /secret/);
+  const reads = ok(`var words = ctx.data.split("\\n"); return { width: 100, height: 100, start: function () { if (words[0] !== "cat") throw new Error("no data"); return { score: words.length, over: false }; }, step: function (s) { return s; }, draw: function () { return [["rect", 0, 0, 100, 100, "bg"]]; } };`);
+  assert.deepEqual(playProblems(reads, kitJs, 60, { data: "cat\ndog" }).problems, []);
+  assert.match(playProblems(reads, kitJs, 60, { data: "" }).problems.join(" "), /no data/);
+});
+
+test("a game gets the day in start and is played on many days", () => {
+  const body = ok(`return { width: 100, height: 100, start: function (rand, saved, info) { if (!info || !Number.isInteger(info.day)) throw new Error("no day"); return { score: 0, over: false, n: 0, day: info.day }; }, step: function (s) { s.n++; s.score = s.day; s.over = s.n > 30; return s; }, draw: function () { return [["rect", 0, 0, 100, 100, "bg"]]; } };`);
+  const r = playProblems(body, kitJs);
+  assert.deepEqual(r.problems, []);
+  assert.ok(r.report.best >= 36524, "far-off days are played too");
+});
+
+test("pictures: real PNG, JPEG and WebP files only, named plainly, within the limits; drawn by name", async () => {
+  const png = await onePixelPng();
+  const { gameImages } = checks;
+  const good = gameImages({ "hero.png": png });
+  assert.deepEqual(good.problems, []);
+  assert.match(good.images.hero, /^data:image\/png;base64,/);
+  assert.match(gameImages({ "hero.png": new Uint8Array(40) }).problems.join(" "), /not a PNG/);
+  assert.match(gameImages({ "Hero Big.png": png }).problems.join(" "), /lowercase/);
+  assert.match(gameImages({ "hero.svg": png }).problems.join(" "), /\.png, \.jpg or \.webp/);
+  assert.match(gameImages({ "a.png": png, "a.webp": png }).problems.join(" "), /not a WEBP|two pictures/);
+  assert.match(gameImages(Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`p${i}.png`, png]))).problems.join(" "), /at most 24/);
+  const big = new Uint8Array(260_000);
+  big.set(png);
+  assert.match(gameImages({ "big.png": big }).problems.join(" "), /at most 256000 in all/);
+  const drawsHero = ok(`return { width: 100, height: 100, start: function () { return { score: 0, over: false }; }, step: function (s) { return s; }, draw: function () { return [["image", "hero", 0, 0, 10, 10]]; } };`);
+  assert.deepEqual(playProblems(drawsHero, kitJs, 60, { images: ["hero"] }).problems, []);
+  assert.match(playProblems(drawsHero, kitJs, 60, { images: [] }).problems.join(" "), /no picture called "hero"/);
+  // The runtime draws a picture in the first frame only from a data: address of the game's own.
+  const box = vm.createContext({});
+  vm.runInContext(kitJs, box);
+  vm.runInContext(readFileSync(resolve(root, "framework/runtime.js"), "utf8"), box);
+  const rt = box.GamesRuntime;
+  assert.match(rt.svg([["image", "hero", 1, 2, 3, 4, 0.5]], good.images), /<image href="data:image\/png;base64,[^"]+" x="1" y="2" width="3" height="4" preserveAspectRatio="none" opacity="0.5"\/>/);
+  assert.equal(rt.svg([["image", "hero", 1, 2, 3, 4]], { hero: "https://x.example/a.png" }), "");
+  assert.equal(rt.svg([["image", "hero", 1, 2, 3, 4]]), "");
+});
+
+test("a game that takes letters is typed at by the checker; letters and keyboard must be true or false", () => {
+  const body = (letters) => ok(`return { width: 100, height: 80, letters: ${letters}, start: function () { return { score: 0, over: false, typed: "" }; },
+    step: function (s, input) { if (input.typed) { if (!/^[A-Z]$/.test(input.typed)) s.score = "bad"; s.typed += input.typed; } if (input.hit.back) s.typed = s.typed.slice(0, -1); s.over = s.typed.length >= 6; return s; },
+    draw: function () { return [["rect", 0, 0, 100, 80, "bg"]]; } };`);
+  const typed = playProblems(body("true"), kitJs);
+  assert.deepEqual(typed.problems, []);
+  assert.ok(typed.report.overs > 3, "a letters game gets letters");
+  assert.equal(playProblems(body("false"), kitJs).report.overs, 0);
+  assert.match(playProblems(body('"yes"'), kitJs).problems.join(" "), /letters must be true or false/);
+  const kb = ok(`return { width: 100, height: 80, letters: true, keyboard: "no", start: function () { return { score: 0 }; }, step: function (s) { return s; }, draw: function () { return []; } };`);
+  assert.match(playProblems(kb, kitJs).problems.join(" "), /keyboard must be true or false/);
+});
+
+test("the runtime hands over the data, the day, the pictures and typed letters", () => {
+  const rt = readFileSync(resolve(root, "framework/runtime.js"), "utf8");
+  assert.match(rt, /factory\(\{ mode: mode === "light" \? "light" : "dark", kit: kit, data: typeof data === "string" \? data : "" \}\)/);
+  assert.match(rt, /g\.start\(rand, plain\(saved\), info\(\)\)/);
+  assert.match(rt, /typed: typed\.charAt\(0\)/);
+  assert.match(rt, /if \(!\/\^\[a-z0-9-\]\{1,32\}\$\/\.test\(n\) \|\| !PICTURE\.test\(o\.images\[n\]\)\) return;/);
+  assert.match(rt, /\(\(e\.key === "p" \|\| e\.key === "P"\) && !g\.letters\)/, "P is a letter in a game that takes letters");
+  const card = readFileSync(resolve(root, "framework/card-ui.js"), "utf8");
+  assert.match(card, /data: typeof GAME_DATA !== "undefined"/);
+  assert.match(card, /images: typeof GAME_IMAGES !== "undefined"/);
+});
+
+test("the card carries a game's data and pictures, as data beside its code", async () => {
+  const b = bundle(root);
+  const png = await onePixelPng();
+  const pic = checks.gameImages({ "hero.png": png }).images;
+  const g = { ...b.games[0], id: "word-test", data: "CAT\n</script><script>alert(1)</script>", images: { ...pic, bad: "javascript:alert(1)" } };
+  const html = cardHtml({ ...b, games: [g] }, { games: [g], single: true });
+  assert.match(html, /GAME_DATA\["word-test"\] = "CAT\\n\\u003c\/script>\\u003cscript>alert\(1\)\\u003c\/script>";/);
+  assert.match(html, /GAME_IMAGES\["word-test"\] = \{"hero":"data:image\/png;base64,/);
+  assert.doesNotMatch(html, /javascript:alert/);
+  assert.equal((html.match(/<\/script>/g) || []).length, 3, "the data cannot close a script");
+});
+
+test("the word template passes, with its word list, and still starts without one", async () => {
+  const code = readFileSync(resolve(root, "templates/word/game.js"), "utf8");
+  const data = readFileSync(resolve(root, "templates/word/data.txt"), "utf8");
+  assert.deepEqual(codeProblems(code), []);
+  assert.deepEqual(checks.dataProblems(data), []);
+  assert.deepEqual(svgProblems(readFileSync(resolve(root, "templates/word/cover.svg"), "utf8")), []);
+  const r = playProblems(code, kitJs, LIMITS.playSteps, { data });
+  assert.deepEqual(r.problems, []);
+  assert.ok(r.report.saves >= 1, "a word found keeps the streak");
+  assert.deepEqual(playProblems(code, kitJs, 600, { data: "" }).problems, []);
+  const { factory, kit } = checks.loadGame(code, kitJs);
+  const game = factory({ mode: "dark", kit, data });
+  const a = game.start(() => 0.1, null, { day: 9846 });
+  const b2 = game.start(() => 0.9, null, { day: 9846 });
+  assert.deepEqual([...a.letters], [...b2.letters], "every player has the same letters on the same day");
+  assert.ok(a.answers.length >= 10);
+  assert.notDeepEqual([...game.start(() => 0.1, null, { day: 9847 }).letters].sort(), [...a.letters].sort());
 });

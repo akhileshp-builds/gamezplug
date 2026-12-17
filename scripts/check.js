@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { readFramework, readGame, readLayouts, readPlugins, readThemesWithProblems } from "../framework/catalog.js";
-import { gameProblems, layoutRenderProblems, playProblems } from "../framework/check.js";
+import { LIMITS, gameImages, gameProblems, layoutRenderProblems, playProblems } from "../framework/check.js";
 
 const root = resolve(import.meta.dirname, "..");
 const args = process.argv.slice(2);
@@ -73,7 +73,7 @@ for (const d of dirs) {
     console.log(`✗ ${d}`);
     for (const p of problems) console.log("  - " + p);
   } else {
-    const r = playProblems(g.code, framework.kitJs).report;
+    const r = playProblems(g.code, framework.kitJs, LIMITS.playSteps, { data: g.data ?? "", images: Object.keys(gameImages(g.images).images) }).report;
     console.log(`✓ ${d}  (a minute of play: ${r.games} games, best ${r.best}, at most ${r.shapes} shapes a frame)`);
   }
 }
