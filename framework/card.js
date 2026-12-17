@@ -171,6 +171,14 @@ export function cardHtml(bundle, opts = {}) {
   const data = cardData(bundle, opts);
   const games = (opts.games ?? bundle.games).filter((g) => ID.test(g.id));
   const code = games.map((g) => `GAMES[${json(g.id)}] = (function () {\n"use strict";\n${g.code}\nreturn game;\n})();`).join("\n");
+  // A game's data.txt and pictures, as data beside its code (a picture is a data: address the checker built).
+  const PICTURE = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
+  const assets = games
+    .map((g) => {
+      const pics = Object.fromEntries(Object.entries(g.images ?? {}).filter(([n, v]) => /^[a-z0-9-]{1,32}$/.test(n) && PICTURE.test(v)));
+      return (typeof g.data === "string" && g.data ? `GAME_DATA[${json(g.id)}] = ${json(g.data)};\n` : "") + (Object.keys(pics).length ? `GAME_IMAGES[${json(g.id)}] = ${json(pics)};\n` : "");
+    })
+    .join("");
   const f = bundle.framework;
   const csp = opts.host === "web" ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">` : "";
   return `<!doctype html>
@@ -196,8 +204,11 @@ ${f.runtimeJs}
 <script>
 var CARD = ${json(data)};
 var GAMES = {};
+var GAME_DATA = {};
+var GAME_IMAGES = {};
 var LAYOUTS = {};
 ${code}
+${assets}
 ${layoutJs(bundle.layouts, games)}
 </script>
 <script>

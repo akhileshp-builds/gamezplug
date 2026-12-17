@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<rect width="640" height="360" fill="#10140f"/>
+<g fill="#1b2219"><rect x="70" y="40" width="500" height="64" rx="12"/></g>
+<g fill="#8fd18b" font-family="sans-serif" font-weight="700" font-size="30" text-anchor="middle"><text x="320" y="83">P L A N E T</text></g>
+<g fill="#ffcf5a"><circle cx="145" cy="210" r="38"/><circle cx="215" cy="210" r="38"/><circle cx="285" cy="210" r="38"/><circle cx="355" cy="210" r="38"/><circle cx="425" cy="210" r="38"/><circle cx="495" cy="210" r="38"/></g>
+<g fill="#10140f" font-family="sans-serif" font-weight="700" font-size="34" text-anchor="middle"><text x="145" y="222">T</text><text x="215" y="222">E</text><text x="285" y="222">N</text><text x="355" y="222">A</text><text x="425" y="222">P</text><text x="495" y="222">L</text></g>
+<g fill="#2b3a28"><rect x="110" y="282" width="120" height="44" rx="10"/><rect x="260" y="282" width="120" height="44" rx="10"/></g><rect x="410" y="282" width="120" height="44" rx="10" fill="#5fb3a1"/>
+</svg>
