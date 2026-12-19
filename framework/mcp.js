@@ -6,7 +6,7 @@
 //   const server = createServer(bundle, { kind: "directory" });
 //   const { status, body, headers } = await server.handle(jsonBody, { userAgent });
 
-import { cardHtml } from "./card.js";
+import { cardHtml, crashTarget } from "./card.js";
 
 export const PROTOCOL = "2025-06-18";
 export const SUPPORTED = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -34,7 +34,8 @@ export function hash(text) {
  * Options: kind "directory" (every game) or "game" (gameId: one game), siteName, siteUrl (the website, for links),
  * pluginUrl(id) (a game's own plug-in address, for the Plug-ins tab), plugins (other standalone gaming plug-ins:
  * { name, summary, url, page }), icons (the server's icons: [{ src, mimeType, sizes }]), stage ("prod", "test" or
- * "preview"), log(event).
+ * "preview"), log(event), crash ({ url, test }: where the card reports its own errors, card.js crashTarget; the
+ * card's CSP then allows images from that origin and nothing else).
  *
  * Every tool result carries the facts as data (structuredContent, described by the tool's outputSchema) as well as
  * the view the card opens, so an agent can reason over the games, and a host that shows no card still gets each
@@ -53,10 +54,14 @@ export function createServer(bundle, opts = {}) {
         ...bundle.games.map((g) => ({ name: g.name, summary: g.summary, url: opts.pluginUrl ? opts.pluginUrl(g.id) : `/plugin/${g.id}`, page: opts.siteUrl ? `${opts.siteUrl}/games/${g.id}` : "" })),
         ...(opts.plugins ?? bundle.plugins ?? []),
       ];
-  const html = cardHtml(bundle, { games, single: Boolean(one), siteName, siteUrl: opts.siteUrl ?? "", plugins, siteTheme: one?.theme });
+  const html = cardHtml(bundle, { games, single: Boolean(one), siteName, siteUrl: opts.siteUrl ?? "", plugins, siteTheme: one?.theme, crash: opts.crash });
   const key = `${one ? one.id : "directory"}-${hash(html)}`;
   const uri = { sky: `ui://games/${key}.html`, app: `ui://games/${key}.app.html` };
-  const csp = { connectDomains: [], resourceDomains: [] };
+  // The card loads nothing from anywhere, except the picture its error report is (card-ui.js), from the crash
+  // address's origin when the server gave one.
+  const crash = crashTarget(opts.crash, bundle.commit);
+  const reportTo = crash ? [new URL(crash.url).origin] : [];
+  const csp = { connectDomains: [], resourceDomains: reportTo };
   // ChatGPT reads ui.resourceUri as well as openai/outputTemplate. Pointed at the MCP Apps card, the card timed out
   // there. So ChatGPT (it names itself in its user agent) gets the skybridge card under both keys, as BizPlug's
   // plug-ins do, and every other host (Claude and other MCP Apps hosts) gets the MCP Apps card. See isChatGpt.
@@ -196,7 +201,7 @@ export function createServer(bundle, opts = {}) {
               uri: uri.sky, mimeType: SKYBRIDGE, text: html,
               _meta: {
                 "openai/widgetPrefersBorder": true,
-                "openai/widgetCSP": { connect_domains: [], resource_domains: [] },
+                "openai/widgetCSP": { connect_domains: [], resource_domains: reportTo },
                 "openai/widgetDescription": "A games card: the directory, a game's page or the game itself with its score, pause and restart. It already shows what the tool returned: add one short line at most.",
                 ui: { prefersBorder: true, csp },
               },

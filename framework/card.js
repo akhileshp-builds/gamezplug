@@ -161,12 +161,31 @@ export function cardData(bundle, opts = {}) {
     plugins: opts.single ? [] : (opts.plugins ?? []),
     themes: themeParts(bundle.themes ?? [], games),
     start: opts.start ?? null,
+    crash: crashTarget(opts.crash, bundle.commit),
   };
 }
 
 /**
+ * Where the card reports its own errors (card-ui.js, "Errors the card reports"), from the server's option `crash`:
+ * { url, test }. Only an http(s) address with no query, and the catalog commit the card was built from. Null without.
+ */
+export function crashTarget(crash, commit) {
+  if (!crash || typeof crash.url !== "string") return null;
+  let u;
+  try {
+    u = new URL(crash.url);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(u.protocol) || u.search || u.hash || u.username || u.password) return null;
+  const build = typeof commit === "string" && /^[0-9a-f]{7,40}$/.test(commit) ? commit.slice(0, 12) : "local";
+  return { url: u.href.replace(/\/+$/, ""), test: Boolean(crash.test), build };
+}
+
+/**
  * The card's HTML. Options: games (a subset of the bundle's, for a standalone plug-in), single (one game, no
- * directory), host ("chat" or "web"), mode (the web's light or dark), start ({ view, game }), siteName, siteUrl, plugins.
+ * directory), host ("chat" or "web"), mode (the web's light or dark), start ({ view, game }), siteName, siteUrl, plugins,
+ * crash ({ url, test }: where the card reports its own errors; see crashTarget).
  */
 export function cardHtml(bundle, opts = {}) {
   const data = cardData(bundle, opts);

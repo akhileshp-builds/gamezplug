@@ -1141,6 +1141,14 @@
     function fail(e) {
       stop();
       if (root.console) console.error("[game] " + (o.name || ""), e);
+      // The card reports it (card-ui.js, "Errors the card reports"): a game that stopped is caught here, never by the page.
+      if (o.onError) {
+        try {
+          o.onError(e);
+        } catch (e2) {
+          /* the report never stops the game's own message */
+        }
+      }
       finish("This game stopped working.");
     }
 

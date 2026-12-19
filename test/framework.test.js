@@ -1430,3 +1430,83 @@ test("the three template makes a game that passes, and its bot finishes it", asy
   assert.deepEqual(botProblems(code, kitJs).problems, []);
   assert.deepEqual(svgProblems(readFileSync(resolve(root, "templates/three/cover.svg"), "utf8")), []);
 });
+
+test("the card reports its own errors only where the server gave it an address, and the CSP allows only that origin", async () => {
+  const b = bundle(root);
+  const read = async (s, ua) => {
+    const res = (await s.handle({ jsonrpc: "2.0", id: 1, method: "resources/list" })).body.result.resources;
+    const out = {};
+    for (const r of res) out[r.mimeType] = (await s.handle({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri: r.uri } }, { userAgent: ua })).body.result.contents[0];
+    return out;
+  };
+  // Without one: nothing to report to, and the card loads nothing.
+  const plain = await read(createServer(b, { kind: "directory" }));
+  assert.deepEqual(plain["text/html;profile=mcp-app"]._meta.ui.csp.resourceDomains, []);
+  assert.deepEqual(plain["text/html+skybridge"]._meta["openai/widgetCSP"].resource_domains, []);
+  assert.match(plain["text/html;profile=mcp-app"].text, /"crash":null/);
+  // With one: its origin for images, and the address, the stage and the build in the card's data.
+  const s = createServer(b, { kind: "game", gameId: "comet-watch", crash: { url: "https://mcp-test.games.example.com/crash/comet-watch", test: true } });
+  const sent = await read(s);
+  assert.deepEqual(sent["text/html;profile=mcp-app"]._meta.ui.csp, { connectDomains: [], resourceDomains: ["https://mcp-test.games.example.com"] });
+  assert.deepEqual(sent["text/html+skybridge"]._meta["openai/widgetCSP"], { connect_domains: [], resource_domains: ["https://mcp-test.games.example.com"] });
+  const data = JSON.parse(/var CARD = (.*);\n/.exec(sent["text/html;profile=mcp-app"].text)[1]);
+  assert.equal(data.crash.url, "https://mcp-test.games.example.com/crash/comet-watch");
+  assert.equal(data.crash.test, true);
+  assert.match(data.crash.build, /^([0-9a-f]{7,12}|local)$/);
+  // An address that is not one (another scheme, a query) is no address.
+  for (const url of ["javascript:alert(1)", "https://x.example/c?a=1", "nope", 7]) assert.equal(createServer(b, { kind: "directory", crash: { url } }).html.includes('"crash":null'), true, String(url));
+  // A game that stops working tells the card.
+  const rt = readFileSync(resolve(root, "framework/runtime.js"), "utf8");
+  assert.match(rt, /if \(o\.onError\) \{\n\s+try \{\n\s+o\.onError\(e\);/);
+
+  // The reporter as it ships, run with the page, the host and the card's state standing in.
+  const card = readFileSync(resolve(root, "framework/card-ui.js"), "utf8");
+  const from = card.indexOf("  // ---- Errors the card reports");
+  const to = card.indexOf("  // ---- End of the card's crash reports");
+  assert.ok(from > 0 && to > from, "the card carries its reporter");
+  assert.match(card, /onError: function \(e\) \{ crashReport\("game", e\); \}/);
+  const cardIn = ({ crash = { url: "https://mcp.games.example.com/crash/mcp", test: false, build: "0123456789ab" }, claude = false } = {}) => {
+    const urls = [];
+    const listeners = {};
+    const window = { innerWidth: 375, addEventListener: (k, fn) => (listeners[k] = fn), ...(claude ? {} : { openai: {} }) };
+    const sandbox = {
+      D: { crash },
+      state: { view: "play", game: "comet-watch" },
+      byId: { "comet-watch": { id: "comet-watch", layout: "arcade" } },
+      mcp: claude ? { assistant: "Claude" } : null,
+      window,
+      URLSearchParams,
+      Image: class { set src(v) { urls.push(v); } },
+    };
+    vm.runInNewContext(`${card.slice(from, to)}\nthis.crashReport = crashReport;`, sandbox);
+    return { urls, listeners, sandbox, q: (i) => new URL(urls[i]).searchParams };
+  };
+  const c = cardIn();
+  const boom = new TypeError("Cannot read properties of undefined (reading 'x.y')");
+  boom.stack = "TypeError: boom\n    at step (about:srcdoc:4021:17)\n    at async Promise.all (index 0)\n    at <anonymous>";
+  c.sandbox.crashReport("game", boom);
+  const q = c.q(0);
+  assert.ok(c.urls[0].startsWith("https://mcp.games.example.com/crash/mcp?"));
+  assert.deepEqual(
+    [q.get("k"), q.get("n"), q.get("m"), q.get("v"), q.get("gm"), q.get("l"), q.get("h"), q.get("w"), q.get("f"), q.get("b"), q.has("stage")],
+    ["game", "TypeError", "Cannot read properties of undefined (reading \u2026)", "play", "comet-watch", "arcade", "chatgpt", "375", "step@4021:17", "0123456789ab", false],
+    "a game's own message loses what is in quotes",
+  );
+  c.listeners.error({ error: new TypeError("Cannot read properties of null (reading 'x.y')") });
+  assert.equal(c.q(1).get("m"), "Cannot read properties of null (reading 'x.y')", "the browser's own TypeError keeps the property it names");
+  c.listeners.unhandledrejection({ reason: new Error("Write to ana@example.com, see https://x.example/a or call +1 (555) 010-2030") });
+  assert.equal(c.q(2).get("m"), "Write to [email], see [url] or call [number]");
+  assert.equal(c.q(2).get("k"), "rejection");
+  // Once each, five at most.
+  c.listeners.unhandledrejection({ reason: new Error("Write to ana@example.com, see https://x.example/a or call +1 (555) 010-2030") });
+  assert.equal(c.urls.length, 3);
+  for (const m of ["a", "b", "c", "d"]) c.sandbox.crashReport("error", new Error(m));
+  assert.equal(c.urls.length, 5);
+  // In Claude, from a test address; and nowhere without an address.
+  const t = cardIn({ claude: true, crash: { url: "https://mcp-test.games.example.com/crash/comet-watch", test: true, build: "local" } });
+  t.listeners.error({ message: "Script error." });
+  assert.deepEqual([t.q(0).get("h"), t.q(0).get("stage"), t.q(0).get("m"), t.q(0).get("n")], ["claude", "test", "Script error.", "Error"]);
+  const none = cardIn({ crash: null });
+  none.listeners.error({ error: new Error("nobody hears") });
+  assert.equal(none.urls.length, 0);
+});

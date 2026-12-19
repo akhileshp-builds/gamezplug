@@ -621,9 +621,22 @@ version, license, instructions (goal, controls, tips), theme, layout, minutes, a
 
 | File | What it is |
 | --- | --- |
-| `runtime.js`, `runtime.css` | Runs a game in a page: `GamesRuntime.player(element, { factory, mode, onExit, onEnd })` |
+| `runtime.js`, `runtime.css` | Runs a game in a page: `GamesRuntime.player(element, { factory, mode, onExit, onEnd, onError })` |
 | `card-ui.js`, `card-ui.css` | The card: the directory, a game's page and the player, for ChatGPT, Claude and the browser |
 | `card.js` | Builds the card's HTML from a bundle |
-| `mcp.js` | The MCP server: `createServer(bundle, { kind: "directory" })` or `{ kind: "game", gameId }` |
+| `mcp.js` | The MCP server: `createServer(bundle, { kind: "directory" })` or `{ kind: "game", gameId }`; `crash` (below) |
 | `catalog.js` | Reads the repository into a bundle (Node) |
 | `check.js`, `svg.js` | The checks |
+
+### Errors the card reports
+
+A server can give `createServer` a `crash` option, `{ url, test }`: an http(s) address with no query. The card then
+reports its own errors there, as BizPlug's card does: an error it did not catch (a window error or an unhandled
+rejection) and a game that stopped working (it threw, or its steps were far too slow: `onError` in the runtime). A
+report is a request for a picture, `<url>?k=…&m=…`, so the card's CSP allows images from that one origin and still
+loads nothing else and connects nowhere. It carries the error's type and message, the screen, the game and its layout,
+the assistant (ChatGPT or Claude), the card's width, where in the card's page (`name@line:column`), the catalog commit
+the card was built from and `stage=test` for a test server. Before a message leaves the card an email address, an
+address on the web and a long number are taken out, and a message that did not come from the browser itself loses
+what is in quotes; nothing a player typed is sent. At most five a card, one of each error on each screen. Without the
+option (`npm run dev`, a self-hosted server, the website's player) the card reports nothing and its CSP is unchanged.

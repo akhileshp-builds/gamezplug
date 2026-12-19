@@ -35,6 +35,71 @@
   function quiet(p) {
     if (p && p.catch) p.catch(function () {});
   }
+  // ---- Errors the card reports ----
+  // As BizPlug's card does: an error the card did not catch (a window error or an unhandled rejection) and a game
+  // that stopped working (runtime.js fail: it threw, or its steps were far too slow) are reported to the platform with
+  // a request for a picture, to the address the server gave the card (D.crash.url, whose origin the card's CSP allows
+  // for images). What is sent: the error's type and message, the screen, the game, its layout, the assistant, the
+  // card's width, where in the card's one page ("name@line:column") and the catalog commit the card was built from.
+  // Nothing a player typed is in it. An email address, an address on the web and a long number are taken out of a
+  // message before it leaves the card, and a message that did not come from the browser itself (the browser's own
+  // TypeError names a property in quotes) loses what is in quotes. At most five a card, one of each error on each
+  // screen. A card given no address (the website's player, a self-hosted server) reports nothing.
+  var crashSent = {};
+  var crashCount = 0;
+  // keep: true for the browser's own TypeError, which names a property in quotes. A game's own message may hold
+  // anything in quotes.
+  function crashText(e, s, keep) {
+    var t = String(s == null ? "" : s);
+    if (!keep || !e || e.name !== "TypeError") t = t.replace(/"[^"]*"|'[^']*'|\u201c[^\u201d]*\u201d/g, "\u2026");
+    return t.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]").replace(/\b(?:https?:\/\/|www\.)\S+/gi, "[url]").replace(/\+?\d[\d\s()./-]{6,}\d/g, "[number]").replace(/\s+/g, " ").trim().slice(0, 240);
+  }
+  // Where in the card's one page ("name@line:column"), as the browser gives it; the server keeps the build.
+  function crashFrames(e) {
+    var out = [];
+    String((e && e.stack) || "").split("\n").slice(1).forEach(function (l) {
+      var at = /(\d+):(\d+)\)?\s*$/.exec(l), fn = /^\s*(?:at\s+)?(?:async\s+)?([\w$.]+)/.exec(l);
+      if (at && out.length < 10) out.push((fn && fn[1] && fn[1] !== "async" ? fn[1].slice(0, 40) + "@" : "") + at[1] + ":" + at[2]);
+    });
+    return out.join(",");
+  }
+  function crashReport(kind, e) {
+    try {
+      var c = D.crash;
+      if (!c || typeof c.url !== "string" || !/^https?:\/\//.test(c.url)) return;
+      var err = e && typeof e === "object" ? e : { name: "Error", message: String(e == null ? "" : e) };
+      var message = crashText(err, err.message, kind !== "game");
+      if (!message) return;
+      var view = String(state.view || "");
+      var g = state.game && byId[state.game];
+      var key = kind + "|" + view + "|" + (g ? g.id : "") + "|" + message;
+      if (crashSent[key] || crashCount >= 5) return;
+      crashSent[key] = 1;
+      crashCount += 1;
+      var q = new URLSearchParams();
+      q.set("k", kind);
+      q.set("m", message);
+      q.set("v", view.slice(0, 40));
+      if (err.name) q.set("n", String(err.name).slice(0, 40));
+      if (g) {
+        q.set("gm", g.id);
+        if (g.layout) q.set("l", String(g.layout).slice(0, 40));
+      }
+      q.set("h", window.openai ? "chatgpt" : mcp && mcp.assistant === "Claude" ? "claude" : "");
+      q.set("w", String(window.innerWidth || 0));
+      var frames = crashFrames(err);
+      if (frames) q.set("f", frames);
+      q.set("b", String(c.build || "local"));
+      if (c.test) q.set("stage", "test");
+      q.set("r", String(Date.now()));
+      new Image().src = c.url + "?" + q.toString();
+    } catch (e2) {
+      /* a report never breaks the card */
+    }
+  }
+  window.addEventListener("error", function (e) { crashReport("error", e.error || { name: "Error", message: e.message || "" }); }, { passive: true });
+  window.addEventListener("unhandledrejection", function (e) { crashReport("rejection", e.reason); }, { passive: true });
+  // ---- End of the card's crash reports (the platform's crash check runs this block) ----
   var sentHeight = 0;
   function tellHeight() {
     var h = Math.ceil(document.documentElement.getBoundingClientRect().height);
@@ -55,6 +120,8 @@
     var ctx = (init && init.hostContext) || {};
     var host = {
       theme: ctx.theme === "light" ? "light" : "dark",
+      // Which assistant, as it names itself: for the card's error reports.
+      assistant: /claude/i.test(String((init && init.hostInfo && init.hostInfo.name) || "")) ? "Claude" : "the assistant",
       sendFollowUpMessage: function (o) {
         quiet(request("ui/message", { role: "user", content: [{ type: "text", text: String((o && o.prompt) || "").slice(0, 2000) }] }));
       },
@@ -356,6 +423,8 @@
         onSave: function (d) { saveSave(g.id, d); },
         // On the website the page around the frame is the game's page: no way back inside the frame.
         onExit: D.single && D.host === "web" ? null : function () { state.view = "detail"; render(); },
+        // A game that stopped working, reported as BizPlug's card reports its errors (above).
+        onError: function (e) { crashReport("game", e); },
         onEnd: function (r) {
           var a = app.querySelector("[data-slot=after]");
           if (!a) return;

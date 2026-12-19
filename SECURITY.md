@@ -31,7 +31,9 @@ Games are code from contributors that runs inside other people's chats. Several 
 4. **Review.** A maintainer reads every game before it is merged. CODEOWNERS keeps the framework, the featured list
    and the workflows to maintainers.
 5. **The page it runs in.** In ChatGPT and Claude the card runs in the host's sandboxed frame with no network
-   (`connectDomains: []`). On the website each game runs in its own sandboxed frame (`sandbox="allow-scripts"`, no
+   (`connectDomains: []`). Where the server gave the card an address for its own error reports, the card may load
+   images from that one origin, the platform's own, and nothing else (framework/README.md, "Errors the card
+   reports"); a game cannot use it, since it cannot name the page. On the website each game runs in its own sandboxed frame (`sandbox="allow-scripts"`, no
    same origin) with a Content Security Policy that allows no network, no frames and no forms.
 6. **No secrets here.** This repository holds no credentials. Workflows that run a pull request's code have a
    read-only token and no secrets; the preview workflow runs no pull request code at all.
