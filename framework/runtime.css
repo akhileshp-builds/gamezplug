@@ -202,6 +202,37 @@
 .g-key-a {
   border-color: color-mix(in srgb, var(--a1) 50%, var(--line));
 }
+/* The on-screen keyboard of a game that takes letters: three rows, then its other keys. */
+.g-pad-letters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.g-pad-letters .g-row {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.g-pad-letters .g-row .g-key {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.g-pad-letters .g-row:last-child:not(:nth-child(3)) .g-key {
+  max-width: none;
+}
+.g-letter {
+  font: 700 15px var(--game-font);
+}
+.g-erase {
+  flex-grow: 1.5 !important;
+  max-width: 66px !important;
+}
+.g-key.g-erase svg {
+  width: 20px;
+}
 /* A keyboard needs no pad. */
 @media (hover: hover) and (pointer: fine) {
   .g-pad {

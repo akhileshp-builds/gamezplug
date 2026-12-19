@@ -6,10 +6,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { CATEGORIES, LAYOUTS, LAYOUT_FILES, SECRET, artData, checkCommunityTheme, gameProblems, layoutPackage, layoutProblems, themeLook, themeProblems } from "./check.js";
+import { CATEGORIES, GAME_FILES, LAYOUTS, LAYOUT_FILES, SECRET, checkCommunityTheme, gameImages, gameProblems, layoutPackage, layoutProblems, themeLook, themeProblems } from "./check.js";
 import { svgDataUri } from "./svg.js";
 
-const GAME_FILES = new Set(["game.json", "game.js", "cover.svg", "README.md", "art"]);
 const ID = /^[a-z][a-z0-9-]{1,39}$/;
 
 /**
@@ -19,8 +18,8 @@ const ID = /^[a-z][a-z0-9-]{1,39}$/;
 const checked = new Map();
 function problemsOf(id, g, kitJs, themeIds, layoutIds) {
   const h = createHash("sha256");
-  for (const part of [JSON.stringify(g.meta ?? null), g.code ?? "", g.cover ?? "", JSON.stringify(g.extra ?? []), kitJs, themeIds.join(), layoutIds.join()]) h.update(String(part)).update("\0");
-  for (const name of Object.keys(g.art ?? {}).sort()) h.update(name).update("\0").update(g.art[name]).update("\0");
+  for (const part of [JSON.stringify(g.meta ?? null), g.code ?? "", g.cover ?? "", g.data ?? "", JSON.stringify(g.extra ?? []), kitJs, themeIds.join(), layoutIds.join()]) h.update(String(part)).update("\0");
+  for (const name of Object.keys(g.images ?? {}).sort()) h.update(name).update("\0").update(g.images[name]).update("\0");
   const key = id + ":" + h.digest("hex");
   if (!checked.has(key)) {
     for (const k of checked.keys()) if (k.startsWith(id + ":")) checked.delete(k);
@@ -144,7 +143,7 @@ export function readLayouts(root) {
   return { layouts, problems };
 }
 
-/** One game folder, read: { folder, meta, code, cover, extra }. */
+/** One game folder, read: { folder, meta, code, cover, data, images, extra }. */
 export function readGame(root, id) {
   const dir = join(root, "games", id);
   const text = read(join(dir, "game.json"));
@@ -154,20 +153,18 @@ export function readGame(root, id) {
   } catch {
     meta = null;
   }
-  const extra = readdirSync(dir).filter((n) => !GAME_FILES.has(n));
-  // art/: the game's pictures. SVG is read as text, PNG and WebP as bytes; anything else there is named as extra.
-  const art = {};
-  const artDir = join(dir, "art");
-  if (existsSync(artDir)) {
-    if (!statSync(artDir).isDirectory()) extra.push("art");
-    else
-      for (const n of readdirSync(artDir).sort()) {
-        const p = join(artDir, n);
-        if (statSync(p).isDirectory()) extra.push(`art/${n}/`);
-        else art[n] = n.endsWith(".svg") ? readFileSync(p, "utf8") : readFileSync(p);
+  const extra = [];
+  const images = {};
+  for (const n of readdirSync(dir)) {
+    if (GAME_FILES.includes(n)) continue;
+    if (n === "images" && statSync(join(dir, n)).isDirectory()) {
+      for (const f of readdirSync(join(dir, n))) {
+        if (statSync(join(dir, n, f)).isDirectory()) extra.push(`images/${f}/`);
+        else images[f] = new Uint8Array(readFileSync(join(dir, n, f)));
       }
+    } else extra.push(n);
   }
-  return { folder: id, meta, code: read(join(dir, "game.js")) ?? "", cover: read(join(dir, "cover.svg")), extra, art };
+  return { folder: id, meta, code: read(join(dir, "game.js")) ?? "", cover: read(join(dir, "cover.svg")), data: read(join(dir, "data.txt")), images, extra };
 }
 
 export function readPlugins(root) {
@@ -236,7 +233,9 @@ export function bundle(root, { today = new Date().toISOString().slice(0, 10) } =
       author: m.author, version: m.version, license: m.license, instructions: m.instructions,
       theme: m.theme ?? "nightfall", layout: m.layout ?? "stacked", players: 1, minutes: m.minutes ?? null,
       art: { alt: m.art?.alt ?? `${m.name} cover art` }, prompts: m.prompts ?? [], origin: m.origin ?? "",
-      added: dates.added, updated: dates.updated, cover: svgDataUri(g.cover), code: g.code, images: artData(g.art),
+      added: dates.added, updated: dates.updated, cover: svgDataUri(g.cover), code: g.code,
+      ...(g.data ? { data: g.data } : {}),
+      ...(Object.keys(g.images).length ? { images: gameImages(g.images).images } : {}),
     });
   }
   const featuredFile = read(join(root, "catalog", "featured.json"));
@@ -256,7 +255,7 @@ export function publicCatalog(b) {
     games: b.games.map((g) => ({
       id: g.id, name: g.name, summary: g.summary, category: g.category, tags: g.tags, author: g.author, version: g.version,
       license: g.license, theme: g.theme, layout: g.layout, minutes: g.minutes, added: g.added, updated: g.updated,
-      files: { metadata: `games/${g.id}/game.json`, code: `games/${g.id}/game.js`, cover: `games/${g.id}/cover.svg` },
+      files: { metadata: `games/${g.id}/game.json`, code: `games/${g.id}/game.js`, cover: `games/${g.id}/cover.svg`, ...(g.data ? { data: `games/${g.id}/data.txt` } : {}), ...(g.images ? { images: Object.keys(g.images).map((n) => `games/${g.id}/images/${n}`) } : {}) },
     })),
     themes: b.themes.map((t) => ({ id: t.id, name: t.name, description: t.description, builtIn: t.builtIn, ...(t.builtIn ? {} : { author: t.author, version: t.version, file: `community/themes/${t.id}.json` }) })),
     layouts: (b.layouts ?? []).map((l) => ({ id: l.id, name: l.name, description: l.description, builtIn: l.builtIn, ...(l.builtIn ? {} : { author: l.author, version: l.version, files: `community/layouts/${l.id}/` }) })),

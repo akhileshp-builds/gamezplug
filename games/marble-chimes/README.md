@@ -12,8 +12,8 @@ each.
 - Aiming: `pointer: true`, a drag that can start anywhere on the board (the finger never covers the marble), or the
   arrows and the action key. Keyboard aim moves in whole degrees and twentieths of the power, so a shot can be
   written down and replayed.
-- Pictures: `art/table-dark.webp`, `art/table-light.webp` (the rail and the felt, one for each mode) and
-  `art/bits.webp` (a sheet of eight pieces: bell, ringing bell, spring post, stone, marble, its gloss, a hole, a
+- Pictures: `images/table-dark.webp`, `images/table-light.webp` (the rail and the felt, one for each mode) and
+  `images/bits.webp` (a sheet of eight pieces: bell, ringing bell, spring post, stone, marble, its gloss, a hole, a
   star). Their sources are `artwork/marble-chimes/*.svg`; `npm run art -- marble-chimes` draws them again. The
   marble is three layers: the glass, a twist of two discs that turns with the roll, and the gloss on top. The light
   of a ringing bell is a `glow` shape over the picture; the aim line, the trail and the counters stay shapes.

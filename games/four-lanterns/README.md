@@ -24,7 +24,7 @@ Four in a row at a night festival, against five keepers who each think further a
   search chooses for every run of answers, worked out once and kept as one number in three bits, so those turns
   cost nothing and it plays the same without them. The keepers are not asked and play as they do for a person. On 24
   seeds it won every game without losing a round (Ember held it to a full rack now and then).
-- Pictures (`art/night.webp`, `art/dusk.webp`, from `artwork/four-lanterns/*.svg` with `npm run art -- four-lanterns`):
+- Pictures (`images/night.webp`, `images/dusk.webp`, from `artwork/four-lanterns/*.svg` with `npm run art -- four-lanterns`):
   the sky, the hills, far lamps out of focus and the rack with its grain and hooks. Plain colours lie underneath.
   On top, `glow` shapes: every lantern lights the wood around it, the string of lights and the rising paper lanterns
   shine, and when a round ends `kit.scene.dark` lets night fall and only the four in a row stay lit.

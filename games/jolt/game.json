@@ -1,0 +1,33 @@
+{
+  "$schema": "../../framework/game.schema.json",
+  "id": "jolt",
+  "name": "JOLT",
+  "summary": "Spin wire tiles until the charge runs from the battery to the bulb, before the timer runs out.",
+  "description": "A board of wire tiles sits between a battery on the left and a bulb on the right. Every tile can be spun a quarter turn, and the charge only travels where two wire ends meet, so the circuit is lit by lining the pieces up, one rotation at a time.\n\nEvery circuit you light scores a point and buys you a few more seconds, and the next board is bigger than the last: three by three, then four, then five, with the battery and the bulb in new places each time. One careless rotation and the current stops.\n\nPlay with the mouse or a finger, tapping tiles to spin them, or with the arrow keys and the Spin button. The wires that carry the charge glow, so you can see where the current has got to.",
+  "category": "puzzle",
+  "tags": ["grid", "rotation", "wires", "timed", "keyboard", "touch"],
+  "author": { "name": "Tamkeen Games", "github": "tamkeengames", "url": "https://tamkeen-games.itch.io/jolt" },
+  "version": "1.0.0",
+  "license": "MIT",
+  "instructions": {
+    "goal": "Spin the wire tiles so the charge runs from the battery on the left to the bulb on the right. Each circuit lit adds time and points; keep going until the clock runs out.",
+    "controls": [
+      { "keys": "Tap or click a tile", "does": "Spin that tile a quarter turn" },
+      { "keys": "Arrow keys", "does": "Move the cursor over the board" },
+      { "keys": "Space or Spin", "does": "Spin the tile under the cursor" },
+      { "keys": "P or Escape", "does": "Pause" }
+    ],
+    "tips": [
+      "The glowing wires are the ones the charge has reached.",
+      "A tile only joins a neighbour when both wire ends face each other.",
+      "Light a circuit quickly: the extra seconds are worth more than the points.",
+      "Boards grow to five by five, so keep an eye on the battery and the bulb rows."
+    ]
+  },
+  "theme": "overclock",
+  "layout": "stacked",
+  "players": 1,
+  "minutes": 5,
+  "art": { "cover": "cover.svg", "alt": "A dark circuit board of wire tiles, lit amber from a battery on the left up to a glowing bulb on the right" },
+  "prompts": ["Let's play JOLT", "Play a wire spinning puzzle", "A timed circuit puzzle"]
+}

@@ -15,7 +15,7 @@ Games are code from contributors that runs inside other people's chats. Several 
    only when it is numbers, `true`, `false` and `null` under short plain names, 2,000 characters at most. It may hold
    no text, because a host can show what a card keeps to its AI model, and the game gets back a copy, checked the
    same way.
-   A game's pictures (`art/`) are data, not code: at most 12, PNG, WebP or checked SVG, 240,000 bytes together.
+   A game's pictures (`images/`) are data, not code: at most 24, PNG, JPEG or WebP, 256,000 bytes together.
    The checker reads each file's header to see that it is the picture its name says. They are packed into the card as
    `data:` addresses, so no network is opened for them, the game only ever names them, and the runtime paints them.
    A game's bot is part of game.js and runs under the same checks; it is given the state and returns key and pointer

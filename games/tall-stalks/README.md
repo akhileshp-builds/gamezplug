@@ -10,8 +10,8 @@ snaps one.
   (`state.save` keeps the plots opened, the stars of each and the best streak, as numbers).
 - The rules are the game's own: a stalk of n cards is worth n x n x 10, plus 25 for each pair of neighbours of one
   suit and 140 for a full stalk of six, times the streak (1 to 5). Stars are at the target, 1.4 and 1.8 times it.
-- Pictures: `art/bg-dark.webp` and `art/bg-light.webp` (the painted garden, shelf and window box) and
-  `art/back.webp` (the card back), pre-rendered from `artwork/tall-stalks/*.svg` with `npm run art -- tall-stalks`.
+- Pictures: `images/bg-dark.webp` and `images/bg-light.webp` (the painted garden, shelf and window box) and
+  `images/back.webp` (the card back), pre-rendered from `artwork/tall-stalks/*.svg` with `npm run art -- tall-stalks`.
   Glows on top are live: the moon or sun, the shed window, a lamp on the shelf, fireflies, flowers ready to harvest,
   the streak, a harvest and a snap.
 - The bot (`bot`, "Watch a demo") plays the first plot with the arrow keys as a careful player would: it counts the

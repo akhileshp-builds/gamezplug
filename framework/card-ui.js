@@ -346,12 +346,13 @@
       player = RT.player(app.querySelector("[data-player]"), {
         root: app.querySelector(".playwrap"),
         factory: GAMES[g.id],
+        data: typeof GAME_DATA !== "undefined" && typeof GAME_DATA[g.id] === "string" ? GAME_DATA[g.id] : "",
+        images: typeof GAME_IMAGES !== "undefined" && GAME_IMAGES[g.id] ? GAME_IMAGES[g.id] : null,
         name: g.name,
         mode: theme(),
         best: state.best[g.id],
         onBest: function (b) { saveBest(g.id, b); },
         saved: loadSave(g.id),
-        art: g.images,
         onSave: function (d) { saveSave(g.id, d); },
         // On the website the page around the frame is the game's page: no way back inside the frame.
         onExit: D.single && D.host === "web" ? null : function () { state.view = "detail"; render(); },

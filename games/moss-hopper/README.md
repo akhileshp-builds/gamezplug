@@ -9,8 +9,8 @@ stars in each.
   through a camera with `tiles.view`), `kit.pixel` (the frog, the beetles, the urchins and the dragonflies are sprites
   written as text), `kit.music` (a tune for the map, two for the valleys, one for a cleared valley and one for the
   end), `kit.fx` and `kit.sfx`, and `state.save` (the valley reached and the stars found, as numbers).
-- Pictures and light: every valley has a painted backdrop in two layers (`art/far-*.webp`, shared, see-through so
-  the valley's sky tints it, and `art/v1-*.webp` to `art/v5-*.webp`), one set for dark and one for light. Each is
+- Pictures and light: every valley has a painted backdrop in two layers (`images/far-*.webp`, shared, see-through so
+  the valley's sky tints it, and `images/v1-*.webp` to `images/v5-*.webp`), one set for dark and one for light. Each is
   480 units wide and meets itself at the edges, so `draw` puts two copies side by side and scrolls them at 0.2 and
   0.55 of the camera. On top come `kit.scene` (sky, stars, the moon's or sun's halo, rain in Bramble Pass), mist as
   `grad` shapes and real `glow`s for fireflies, stars, toadstools and the door. Sources: `artwork/moss-hopper/*.svg`

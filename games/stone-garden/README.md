@@ -12,8 +12,8 @@ A pushing puzzle in twelve gardens: stones onto gold plates, across ponds, over 
   holds the fewest moves of each garden, found by a breadth-first search over the rules.
 - Every level is solved by the framework's tests, so a change to the rules or a level that makes one impossible fails.
   A new level needs its solution in `test/framework.test.js` and its fewest moves in `PAR`.
-- Pictures: `art/ground-light.webp`, `art/ground-dark.webp` (the lawn, the planted bed and the gravel path) and
-  `art/tiles.webp` (hedges, pond, ice, stepping stone and gate sill, by day and by night), drawn from the SVG sources
+- Pictures: `images/ground-light.webp`, `images/ground-dark.webp` (the lawn, the planted bed and the gravel path) and
+  `images/tiles.webp` (hedges, pond, ice, stepping stone and gate sill, by day and by night), drawn from the SVG sources
   in `artwork/stone-garden/` with `npm run art -- stone-garden --quality 88`. Plates, the switch, the lantern and the
   fireflies are lit with `glow` shapes; stones and the gardener stay pixel sprites.
 - Bot: `bot` follows `SOLVE`, the shortest solution of each garden (the same ones the tests replay), and presses

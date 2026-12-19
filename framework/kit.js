@@ -1980,17 +1980,17 @@
 
   // ---- Bots: a player written in code, for demos and for proof that a game can be finished ----
 
-  var BOT_KEYS = ["left", "right", "up", "down", "a"];
+  var BOT_KEYS = ["left", "right", "up", "down", "a", "back"];
   /**
    * Turns what a bot wants to hold into the input a step gets, the way a person's fingers would: a key that goes
    * down is a hit once, and a pointer that goes down, moves and comes up gives hit, fromX, fromY and up. `memory` is
-   * an object kept between steps (start it as {}); `want` is { left, right, up, down, a, pointer: { x, y, down } }.
+   * an object kept between steps (start it as {}); `want` is { left, right, up, down, a, back, typed: "A", pointer: { x, y, down } }.
    * The runtime and the checker call this for a game's bot(state); a test can too.
    */
   function botInput(memory, want) {
     want = want && typeof want === "object" ? want : {};
     if (!memory.held) {
-      memory.held = { left: false, right: false, up: false, down: false, a: false };
+      memory.held = { left: false, right: false, up: false, down: false, a: false, back: false };
       memory.ptr = { x: 0, y: 0, down: false, fromX: 0, fromY: 0 };
     }
     var out = { hit: {} };
@@ -2013,6 +2013,8 @@
       q.fromY = q.y;
     }
     out.pointer = { x: q.x, y: q.y, down: q.down, hit: q.down && !was, up: was && !q.down, fromX: q.fromX, fromY: q.fromY };
+    // A game with letters: true: the bot types one letter a step, as `typed`.
+    out.typed = typeof want.typed === "string" && /^[A-Za-z]$/.test(want.typed) ? want.typed.toUpperCase() : "";
     return out;
   }
   /**
@@ -2025,8 +2027,106 @@
   }
   var bot = Object.freeze({ input: botInput, pulse: botPulse, keys: BOT_KEYS.slice() });
 
+  // ---- Days and word lists (2.4) ----
+  // start(rand, saved, info) gets info.day: today on the player's own calendar, as a count of days since 1 January
+  // 2000 (day 0). It is a number the page hands in, like the random seed, so a game stays a pure function and the
+  // checker can play any day. kit.days turns it into a date and a day's own random numbers.
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  /** The date of a day number: { year, month (1 to 12), date, weekday (0 Monday to 6 Sunday) }. */
+  function dayDate(day) {
+    var z = Math.floor(Number(day) || 0) + 10957 + 719468; // days since 0000-03-01 (H. Hinnant's civil_from_days)
+    var era = Math.floor(z / 146097);
+    var doe = z - era * 146097;
+    var yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+    var doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+    var mp = Math.floor((5 * doy + 2) / 153);
+    var d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+    var m = mp < 10 ? mp + 3 : mp - 9;
+    var y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+    var wd = (((Math.floor(Number(day) || 0) + 5) % 7) + 7) % 7; // 1 January 2000 was a Saturday
+    return { year: y, month: m, date: d, weekday: wd };
+  }
+  /** The day number of a date: the other way round. */
+  function dayOf(year, month, date) {
+    var y = Math.floor(year) - (month <= 2 ? 1 : 0);
+    var era = Math.floor(y / 400);
+    var yoe = y - era * 400;
+    var mp = (Math.floor(month) + 9) % 12;
+    var doy = Math.floor((153 * mp + 2) / 5) + Math.floor(date) - 1;
+    var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+    return era * 146097 + doe - 719468 - 10957;
+  }
+  /** A short label: "Wed 16 Dec 2026". */
+  function dayLabel(day) {
+    var d = dayDate(day);
+    return WEEKDAYS[d.weekday] + " " + d.date + " " + MONTHS[d.month - 1] + " " + d.year;
+  }
+  /** The random numbers of a day (and an optional salt): the same for every player, so a daily puzzle is shared. */
+  function dayRand(day, salt) {
+    var a = (Math.floor(Number(day) || 0) * 2654435761 + (Math.floor(Number(salt) || 0) + 1) * 40503) >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  /** A streak kept in a save: { day, streak } after playing on `day`. Yesterday's goes on, an older one starts again. */
+  function dayStreak(save, day) {
+    var last = save && typeof save.day === "number" ? save.day : null;
+    var n = save && typeof save.streak === "number" && save.streak >= 0 ? Math.floor(save.streak) : 0;
+    if (last === day) return { day: day, streak: Math.max(1, n) };
+    return { day: day, streak: last === day - 1 ? n + 1 : 1 };
+  }
+  var days = Object.freeze({ date: dayDate, of: dayOf, label: dayLabel, rand: dayRand, streak: dayStreak, weekdays: WEEKDAYS.slice(), months: MONTHS.slice() });
+
+  /**
+   * A word list from text (ctx.data, or a part of it): one word to a line, or separated by spaces; lines that start
+   * with # are notes. Words are kept upper case. Returns { has(word), size, words }, where words is the list in its order, without repeats.
+   */
+  function wordSet(text, opts) {
+    opts = opts || {};
+    var min = opts.min || 1;
+    var max = opts.max || 32;
+    var seen = Object.create(null);
+    var list = [];
+    String(text || "").replace(/^[ \t]*#.*$/gm, "").split(/[\s,]+/).forEach(function (w) {
+      if (!w) return;
+      w = w.toUpperCase();
+      if (w.length < min || w.length > max || !/^[A-Z]+$/.test(w) || seen[w]) return;
+      seen[w] = true;
+      list.push(w);
+    });
+    return Object.freeze({
+      has: function (w) {
+        return typeof w === "string" && seen[w.toUpperCase()] === true;
+      },
+      size: list.length,
+      words: list,
+    });
+  }
+  /** The text of a section of ctx.data: the lines after "[name]" up to the next "[...]" line. "" when there is none. */
+  function dataPart(text, name) {
+    var lines = String(text || "").split("\n");
+    var out = [];
+    var on = false;
+    for (var i = 0; i < lines.length; i++) {
+      var m = /^\[([A-Za-z0-9_-]{1,32})\]\s*$/.exec(lines[i]);
+      if (m) {
+        if (on) break;
+        on = m[1] === name;
+      } else if (on) out.push(lines[i]);
+    }
+    return out.join("\n");
+  }
+
   var kit = {
-    version: 2.4,
+    version: 2.5,
+    days: days,
+    words: wordSet,
+    part: dataPart,
     fx: fx,
     sfx: sfx,
     pointer: pointer,

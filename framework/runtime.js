@@ -20,6 +20,10 @@
   var PAD = ["left", "up", "down", "right", "a"];
   var HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
   var MAX_SHAPES = 4000;
+  // A picture a game ships in images/: a data: address the checker and the card built from the image's own bytes.
+  var PICTURE = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+\/=]+$/;
+  // The letters a game with letters: true gets, and the on-screen keyboard for phones.
+  var LETTER_ROWS = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
 
   function h(s) {
     return String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -48,10 +52,10 @@
   }
 
   /** The game's object for this mode, with its size and controls cleaned, or null when it does not start. */
-  function instance(factory, mode) {
+  function instance(factory, mode, data) {
     if (typeof factory !== "function") return null;
     try {
-      var g = factory({ mode: mode === "light" ? "light" : "dark", kit: kit });
+      var g = factory({ mode: mode === "light" ? "light" : "dark", kit: kit, data: typeof data === "string" ? data : "" });
       if (!g || typeof g.start !== "function" || typeof g.step !== "function" || typeof g.draw !== "function") return null;
       g.width = Math.min(480, Math.max(64, Number(g.width) || 240));
       g.height = Math.min(640, Math.max(64, Number(g.height) || 320));
@@ -61,14 +65,15 @@
       g.action = String(g.action || "Action").slice(0, 12);
       g.help = String(g.help || "").slice(0, 300);
       g.pointer = g.pointer === true;
+      g.letters = g.letters === true;
+      // A game that takes letters gets a keyboard on screen for phones, unless it draws its own letters to tap.
+      g.keyboard = g.letters && g.keyboard !== false;
       return g;
     } catch (e) {
       return null;
     }
   }
 
-  /** What draw(state) returned, as SVG markup: the first frame, the pictures and the checker. */
-  var ART = /^data:image\/(?:png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
   var gradIds = 0;
   /** A colour with no opacity at all, for the far end of a glow. */
   function clearOf(f) {
@@ -81,7 +86,13 @@
     var n = Number(v);
     return isFinite(n) ? Math.min(1, Math.max(0, n)) : dflt;
   }
-  function svg(list, art) {
+  /** The day number of a date on the player's own calendar: days since 1 January 2000 (kit.days). */
+  function dayNumber(d) {
+    return Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(2000, 0, 1)) / 86400000);
+  }
+
+  /** What draw(state) returned, as SVG markup: the first frame, the pictures and the checker. `pics`: the game's images. */
+  function svg(list, pics) {
     var out = "";
     (Array.isArray(list) ? list : []).slice(0, MAX_SHAPES).forEach(function (c) {
       if (!Array.isArray(c)) return;
@@ -96,8 +107,8 @@
       } else if (c[0] === "grad" && (f = colour(c[5])) && colour(c[6])) {
         var lid = "g-grad-" + ++gradIds;
         out += '<linearGradient id="' + lid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:' + f + '"/><stop offset="1" style="stop-color:' + colour(c[6]) + '"/></linearGradient><rect x="' + num(c[1]) + '" y="' + num(c[2]) + '" width="' + Math.max(0, num(c[3])) + '" height="' + Math.max(0, num(c[4])) + '"' + (c[7] ? ' rx="' + num(c[7]) + '"' : "") + ' style="fill:url(#' + lid + ')"/>';
-      } else if (c[0] === "image" && art && typeof art[c[1]] === "string" && ART.test(art[c[1]]) && c.length < 11) {
-        out += '<image href="' + art[c[1]] + '" x="' + num(c[2]) + '" y="' + num(c[3]) + '" width="' + Math.max(0, num(c[4])) + '" height="' + Math.max(0, num(c[5])) + '" preserveAspectRatio="none" style="opacity:' + unit(c[6], 1) + '"/>';
+      } else if (c[0] === "image" && pics && Object.prototype.hasOwnProperty.call(pics, c[1]) && PICTURE.test(pics[c[1]]) && c.length < 11) {
+        out += '<image href="' + pics[c[1]] + '" x="' + num(c[2]) + '" y="' + num(c[3]) + '" width="' + Math.max(0, num(c[4])) + '" height="' + Math.max(0, num(c[5])) + '" preserveAspectRatio="none"' + (unit(c[6], 1) < 1 ? ' opacity="' + unit(c[6], 1) + '"' : "") + "/>";
       } else if (c[0] === "poly" && (f = colour(c[1]))) {
         var pts = c.slice(2).map(num);
         if (pts.length < 6) return;
@@ -127,6 +138,7 @@
     sound: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8v4h3l4 3V5L6 8z"/><path d="M13 7.5a4 4 0 0 1 0 5M15.5 5a7.5 7.5 0 0 1 0 10"/></svg>',
     mute: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8v4h3l4 3V5L6 8z"/><path d="M13.5 8l4 4M17.5 8l-4 4"/></svg>',
     back: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l-6 6 6 6"/></svg>',
+    erase: '<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v12H7l-5-6z"/><path d="M10 8l4 4M14 8l-4 4"/></svg>',
   };
   var PAD_NAME = { left: "Left", right: "Right", up: "Up", down: "Down" };
 
@@ -277,13 +289,13 @@
   /**
    * A playable game in `el`. Options: factory (the game function), name, mode ("dark" or "light"), best (a starting
    * best score), onBest(score), onExit() (shows a Back button), onEnd({ score, best, won }), autoplay,
-   * saved (what the game kept the last time, given to start), onSave(data) (called when state.save changes) and art
-   * (the game's pictures, { name: a data: address }).
+   * saved (what the game kept the last time, given to start), onSave(data) (called when state.save changes), data
+   * (the game's data.txt) and images (the game's pictures, { name: a data: address }).
    */
   function player(el, o) {
     o = o || {};
     var mode = o.mode === "light" ? "light" : "dark";
-    var g = instance(o.factory, mode);
+    var g = instance(o.factory, mode, o.data);
     if (!g) {
       el.innerHTML = '<p class="g-note">This game could not start.</p>';
       return { destroy: function () {}, restart: function () {} };
@@ -291,19 +303,25 @@
     var best = Number(o.best) || 0;
     // What the game asked to keep (state.save): small plain data, handed back to start(rand, saved) the next time.
     var saved = plain(o.saved);
-    // The game's pictures, decoded once. A game names them in "image" shapes and never sees them.
-    var artSrc = {};
-    var art = {};
-    Object.keys(o.art && typeof o.art === "object" ? o.art : {}).slice(0, 16).forEach(function (name) {
-      if (typeof o.art[name] !== "string" || !ART.test(o.art[name]) || typeof root.Image !== "function") return;
-      artSrc[name] = o.art[name];
-      art[name] = new root.Image();
-      art[name].src = o.art[name];
+    // The game's pictures (images/), loaded once, by name; a picture is drawn once it has loaded.
+    var pics = {};
+    var picEls = {};
+    Object.keys(o.images || {}).forEach(function (n) {
+      if (!/^[a-z0-9-]{1,32}$/.test(n) || !PICTURE.test(o.images[n])) return;
+      pics[n] = o.images[n];
+      var im = new Image();
+      im.decoding = "async";
+      im.src = pics[n];
+      picEls[n] = im;
     });
+    /** What start gets as its third value: today, on the player's own calendar (o.day: a fixed day, for a preview). */
+    var info = function () {
+      return { day: Number.isInteger(o.day) ? o.day : dayNumber(new Date()) };
+    };
     var hasBot = typeof g.bot === "function";
     var first;
     try {
-      first = g.start(seeded(1), plain(saved));
+      first = g.start(seeded(1), plain(saved), info());
     } catch (e) {
       first = { score: 0 };
     }
@@ -319,21 +337,40 @@
       "</div>" +
       '<div class="g-status" aria-live="polite">' + h(first && first.status ? String(first.status).slice(0, 48) : "") + "</div>" +
       '<div class="g-progress-slot">' + progress(first) + "</div>" +
-      '<div class="g-stage" tabindex="0" style="aspect-ratio:' + aspect + ";width:min(100%, calc(var(--g-max-h, 560px) * " + g.width + " / " + g.height + '))" aria-label="' + h(o.name || "Game") + ': arrow keys or WASD to move' + (g.controls.indexOf("a") >= 0 ? ", space for " + h(g.action) : "") + (g.pointer ? ", tap or drag on the board" : "") + ', P to pause">' +
-      '<svg class="g-frame" viewBox="0 0 ' + g.width + " " + g.height + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + safeFrame(g, first, artSrc) + "</svg>" +
+      '<div class="g-stage" tabindex="0" style="aspect-ratio:' + aspect + ";width:min(100%, calc(var(--g-max-h, 560px) * " + g.width + " / " + g.height + '))" aria-label="' + h(o.name || "Game") + ': arrow keys or WASD to move' + (g.controls.indexOf("a") >= 0 ? ", space for " + h(g.action) : "") + (g.pointer ? ", tap or drag on the board" : "") + (g.letters ? ", type letters, Backspace to erase, Escape to pause" : ", P to pause") + '">' +
+      '<svg class="g-frame" viewBox="0 0 ' + g.width + " " + g.height + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + safeFrame(g, first, pics) + "</svg>" +
       '<div class="g-over" data-g="over"><p class="g-final"></p><button class="g-btn g-primary" data-g="play">' + ICON.play + "<span>Play</span></button>" + (hasBot ? '<button class="g-btn g-watch" data-g="watch">Watch a demo</button>' : "") + (g.help ? '<p class="g-help">' + h(g.help) + "</p>" : "") + "</div>" +
       "</div>" +
-      (g.controls.length
-        ? '<div class="g-pad" aria-label="Controls">' +
-          g.controls
-            .map(function (k) {
-              return '<button class="g-key g-key-' + k + '" data-pad="' + k + '" aria-label="' + h(k === "a" ? g.action : PAD_NAME[k]) + '">' + (k === "a" ? h(g.action) : ICON[k]) + "</button>";
-            })
-            .join("") +
+      (g.keyboard
+        ? // A game that takes letters gets a keyboard on screen too (phones have none), with its other keys under it.
+          '<div class="g-pad g-pad-letters" aria-label="Keyboard">' +
+          LETTER_ROWS.map(function (row, i) {
+            return (
+              '<div class="g-row">' +
+              row
+                .split("")
+                .map(function (ch) {
+                  return '<button class="g-key g-letter" data-letter="' + ch + '">' + ch + "</button>";
+                })
+                .join("") +
+              (i === 2 ? '<button class="g-key g-letter g-erase" data-letter="back" aria-label="Erase">' + ICON.erase + "</button>" : "") +
+              "</div>"
+            );
+          }).join("") +
+          (g.controls.length ? '<div class="g-row">' + padKeys() + "</div>" : "") +
           "</div>"
-        : "") +
+        : g.controls.length
+          ? '<div class="g-pad" aria-label="Controls">' + padKeys() + "</div>"
+          : "") +
       "</div>";
 
+    function padKeys() {
+      return g.controls
+        .map(function (k) {
+          return '<button class="g-key g-key-' + k + '" data-pad="' + k + '" aria-label="' + h(k === "a" ? g.action : PAD_NAME[k]) + '">' + (k === "a" ? h(g.action) : ICON[k]) + "</button>";
+        })
+        .join("");
+    }
     var box = el.querySelector(".g-player");
     var stage = box.querySelector(".g-stage");
     var over = box.querySelector("[data-g=over]");
@@ -341,8 +378,10 @@
     var statusEl = box.querySelector(".g-status");
     var progEl = box.querySelector(".g-progress-slot");
     var pauseBtn = box.querySelector("[data-g=pause]");
-    var held = { left: false, right: false, up: false, down: false, a: false };
-    var hit = { left: false, right: false, up: false, down: false, a: false };
+    var held = { left: false, right: false, up: false, down: false, a: false, back: false };
+    var hit = { left: false, right: false, up: false, down: false, a: false, back: false };
+    // Letters typed since the last step, for a game with letters: true (at most 8 wait their turn).
+    var typed = "";
     // The pointer (a finger, a mouse or a pen) on the board, in the game's own units: only for a game with pointer: true.
     var ptr = { x: 0, y: 0, down: false, hit: false, up: false, fromX: 0, fromY: 0 };
     var run = null;
@@ -438,13 +477,29 @@
       statusEl.textContent = p ? "Paused · press P" : run.status;
       if (p) release();
     }
+    /** The key's name in input: a game that takes letters keeps them, and P, WASD, X and Z, as letters. */
+    function keyOf(e) {
+      if (!g.letters) return KEYS[e.key];
+      if (e.key === "Backspace" || e.key === "Delete") return "back";
+      if (/^[a-z]$/i.test(e.key)) return "";
+      return { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", " ": "a", Enter: "a" }[e.key];
+    }
+    function type(ch) {
+      if (run && !run.paused && typed.length < 8) typed += ch;
+    }
     function onKeyDown(e) {
-      if (e.key === "p" || e.key === "P" || e.key === "Escape") {
+      if (((e.key === "p" || e.key === "P") && !g.letters) || e.key === "Escape") {
         if (run) setPaused(!run.paused);
         e.preventDefault();
         return;
       }
-      var k = KEYS[e.key];
+      if (g.letters && /^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (run && run.demo) return endDemo();
+        if (!e.repeat) type(e.key.toUpperCase());
+        return;
+      }
+      var k = keyOf(e);
       if (!k) return;
       e.preventDefault();
       if (run && run.demo) return endDemo();
@@ -452,7 +507,7 @@
       press(k, true);
     }
     function onKeyUp(e) {
-      var k = KEYS[e.key];
+      var k = keyOf(e);
       if (!k) return;
       e.preventDefault();
       press(k, false);
@@ -536,6 +591,28 @@
       b.addEventListener("pointerup", up);
       b.addEventListener("pointercancel", up);
       b.addEventListener("lostpointercapture", up);
+      b.addEventListener("contextmenu", function (e) {
+        e.preventDefault();
+      });
+    });
+    [].forEach.call(box.querySelectorAll("[data-letter]"), function (b) {
+      var ch = b.getAttribute("data-letter");
+      b.addEventListener("pointerdown", function (e) {
+        e.preventDefault();
+        if (!run) return;
+        if (run.demo) return endDemo();
+        if (ch === "back") {
+          press("back", true);
+          press("back", false);
+        } else type(ch);
+        b.classList.add("on");
+      });
+      var off = function () {
+        b.classList.remove("on");
+      };
+      b.addEventListener("pointerup", off);
+      b.addEventListener("pointercancel", off);
+      b.addEventListener("pointerleave", off);
       b.addEventListener("contextmenu", function (e) {
         e.preventDefault();
       });
@@ -651,7 +728,7 @@
               c2.fill();
             } else c2.fillRect(num(c[1]), num(c[2]), Math.max(0, num(c[3])), Math.max(0, num(c[4])));
           } else if (c[0] === "image") {
-            var im = Object.prototype.hasOwnProperty.call(art, c[1]) ? art[c[1]] : null;
+            var im = Object.prototype.hasOwnProperty.call(picEls, c[1]) ? picEls[c[1]] : null;
             if (!im || !im.complete || !im.naturalWidth) return;
             c2.globalAlpha = unit(c[6], 1);
             try {
@@ -688,10 +765,11 @@
       var rand = seeded((Date.now() ^ (Math.random() * 4294967296)) >>> 0);
       var gs;
       try {
-        gs = g.start(rand, demo ? null : plain(saved));
+        gs = g.start(rand, demo ? null : plain(saved), info());
       } catch (e) {
         return fail(e);
       }
+      typed = "";
       run = { on: true, paused: false, raf: 0, last: 0, acc: 0, slow: 0, status: "", shown: "", prog: "", heard: 0, kept: "", frames: 0, demo: demo, mem: {} };
       var me = run;
       pauseBtn.hidden = false;
@@ -730,9 +808,10 @@
         try {
           while (me.acc >= STEP && n < 5) {
             // In a demo the game's own bot holds the controls, through the same input a person gives.
-            var input = me.demo ? kit.bot.input(me.mem, g.bot(gs, rand)) : { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, hit: { left: hit.left, right: hit.right, up: hit.up, down: hit.down, a: hit.a }, pointer: { x: ptr.x, y: ptr.y, down: ptr.down, hit: ptr.hit, up: ptr.up, fromX: ptr.fromX, fromY: ptr.fromY } };
+            var input = me.demo ? kit.bot.input(me.mem, g.bot(gs, rand)) : { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, back: held.back, hit: { left: hit.left, right: hit.right, up: hit.up, down: hit.down, a: hit.a, back: hit.back }, typed: typed.charAt(0), pointer: { x: ptr.x, y: ptr.y, down: ptr.down, hit: ptr.hit, up: ptr.up, fromX: ptr.fromX, fromY: ptr.fromY } };
             gs = g.step(gs, input, rand) || gs;
-            hit.left = hit.right = hit.up = hit.down = hit.a = false;
+            hit.left = hit.right = hit.up = hit.down = hit.a = hit.back = false;
+            typed = typed.slice(1);
             ptr.hit = ptr.up = false;
             playNew(gs, me);
             me.acc -= STEP;
@@ -805,13 +884,13 @@
     }
   }
 
-  function safeFrame(g, s, art) {
+  function safeFrame(g, s, pics) {
     try {
-      return svg(g.draw(s), art);
+      return svg(g.draw(s), pics);
     } catch (e) {
       return "";
     }
   }
 
-  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, sounds: Object.keys(NOTES), saveMax: SAVE_MAX, version: 2.4 };
+  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, sounds: Object.keys(NOTES), saveMax: SAVE_MAX, dayNumber: dayNumber, version: 2.5 };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -13,7 +13,8 @@ function game(ctx) {
     help: "Left and right move, Jump jumps.",
     pointer: false,                  // true for a game that reads taps, drags or swipes on the board (below)
     // bot: function (s, rand) {...}  // optional: a player written in code, for a demo and as proof (below)
-    start: function (rand) {
+    letters: false,                  // true for a game that takes typed letters (below)
+    start: function (rand, saved, info) { // saved: what it kept last time; info.day: today (below)
       return { score: 0, over: false, x: 120 };
     },
     step: function (s, input, rand) { // 60 times a second
@@ -52,6 +53,24 @@ if (input.pointer.hit && kit.pointer.inside(input.pointer, button)) press();   /
   touch buttons. [Stone Garden](../games/stone-garden/) takes swipes and arrows; [The Last Lamp](../games/last-lamp/)
   takes taps and up, down and Choose.
 - The checker taps and drags all over the board of a game with `pointer: true`.
+
+### Letters
+
+A game that returns `letters: true` takes letters from the keyboard. `input.typed` is the letter typed since the last
+step, in capitals (`"A"` to `"Z"`), or `""`; when several come at once they wait their turn, one a step.
+`input.hit.back` is Backspace. Arrows, Space and Enter still work as before; P, WASD, X and Z become letters, so
+Escape pauses such a game.
+
+```js
+if (input.typed) s.word += input.typed;
+if (input.hit.back) s.word = s.word.slice(0, -1);
+if (input.hit.a) submit(s);                                // Enter
+```
+
+- Phones have no keyboard, so the runtime shows one on screen under the board (three rows and Erase) for a game with
+  letters, wherever a layout puts the pad. A game that draws its own letters to tap returns `keyboard: false` as well,
+  and gets no keyboard of the runtime's: the [word template](../templates/word/) does that.
+- The checker types letters and Backspace at a game with `letters: true`.
 
 ## State and the HUD components
 
@@ -113,7 +132,7 @@ step: function (s, input) {
 | `["text", x, y, text, colour, size, align?]` | `align` is left, right or center (default); 60 characters |
 | `["glow", x, y, r, colour, strength?]` | a soft light: the colour at its heart, fading to nothing at `r`. `strength` is 0 to 1 |
 | `["grad", x, y, w, h, top, bottom, radius?]` | a box that fades from one colour at the top to another at the bottom: a sky, water, a panel |
-| `["image", name, x, y, w, h, alpha?, sx?, sy?, sw?, sh?]` | one of the game's own pictures ([below](#pictures)); with the last four, only that part of it |
+| `["image", name, x, y, w, h, opacity?, sx?, sy?, sw?, sh?]` | one of the game's own pictures (`images/<name>.png`, below), stretched to the box; with the last four, only that part of it (a sprite sheet) |
 
 A colour is a hex colour (`#ffcf5a`, `#ffcf5a80`) or a theme colour by name: `bg`, `card`, `card2`, `line`, `fg`,
 `muted`, `a1`, `a2`, `ink`. Theme colours follow the player's light or dark mode; `ctx.mode` says which, for your own
@@ -135,25 +154,20 @@ radius)`, `shape.image(name, x, y, w, h, alpha, part)`.
 
 ### Pictures
 
-A game may bring pictures: painted backgrounds, characters, sprite sheets. Put them in `games/<id>/art/` and draw
-one by its file name without the ending:
+A game may bring pictures: painted backgrounds, characters, sprite sheets. They live in `games/<id>/images/`
+([below](#word-lists-levels-daily-puzzles-and-pictures) for the rules and limits) and are drawn by file name without
+the ending:
 
 ```js
-out.push(kit.shape.image("canyon", 0, 0, 240, 320));                              // art/canyon.webp, the whole board
+out.push(kit.shape.image("canyon", 0, 0, 240, 320));                              // images/canyon.webp, the whole board
 out.push(kit.shape.image("hero", s.x, s.y, 24, 24, 1, { x: 48 * s.frame, y: 0, w: 48, h: 48 })); // one frame of a sheet
 ```
 
-- Pictures are `.webp`, `.png` or `.svg`: at most 12, each at most 80,000 bytes and 1,024 pixels a side, 240,000
-  bytes together. They are packed into the card, so every byte goes to every player, and there is still no network.
-- The game never sees a picture, only its name. The runtime decodes it and paints it; a name with no file is refused
-  by the checker. A picture that has not finished decoding is skipped for that frame, so put a `grad` or a `rect`
-  under a background.
+- A picture that has not finished decoding is skipped for that frame, so put a `grad` or a `rect` under a background.
 - Draw pictures for one size and both modes, or bring two (`sky-dark`, `sky-light`) and pick by `ctx.mode`.
 - **Pre-rendering.** `npm run art -- <id>` draws every `artwork/<id>/<name>.svg` once, in a headless browser, and
-  writes `games/<id>/art/<name>.webp`. The source may use everything SVG has (gradients, blurs, lighting filters,
+  writes `games/<id>/images/<name>.webp`. The source may use everything SVG has (gradients, blurs, lighting filters,
   noise), which the shapes above cannot do; only the finished picture ships. It needs Playwright on your machine.
-- Everything in a picture must be your own work or licensed for reuse, like the cover. A maintainer looks at every
-  picture before it is merged.
 
 ## The kit
 
@@ -165,7 +179,7 @@ countdowns (`timer(s, key, seconds)`, `tick(s, key)`, `secondsLeft(s, key)`), an
 (above), and five larger parts, each with its own section below: `physics` and `tiles` (platformers and top-down
 games), `pixel` (sprites written as text), `rules` (grid puzzles as rewrite rules), `story` (interactive fiction)
 and `d3` (3D). Smaller parts, in the table below: `music`, `tween`, `path`, `cells`, `think`, `cards`, `balls`
-and `ui`. `kit.version` is 2.4.
+and `ui`; 2.4 adds `days`, `words` and `part` (word lists, levels and daily puzzles, below). 2.5 adds `scene` and `bot`. `kit.version` is 2.5.
 
 | Part | For | What it gives |
 | --- | --- | --- |
@@ -430,6 +444,60 @@ bot: function (s) {
   `kit.bot.pulse(s, want)`, which gives `want` on every other step.
 - The bot reads the state and may keep notes in it (`s.botPlan`), but must not change the game. It gets no more
   than a player sees and no other controls. It runs inside the same limits as the game.
+## Word lists, levels, daily puzzles and pictures
+
+A game folder may hold two more things besides `game.js`: **`data.txt`**, text the game reads, and **`images/`**, its
+pictures. Both are optional, both are checked, and the card carries them beside the game's code.
+
+**data.txt** is handed to the game as `ctx.data`, a string, as it is (at most 256,000 characters of plain UTF-8 text). Use
+it for what is too big or too dull for `game.js`: a word list, a dictionary, levels, questions. Split it into parts
+with lines like `[words]`, and read a part with `kit.part`:
+
+```js
+var WORDS = kit.words(kit.part(ctx.data, "words"), { min: 3, max: 8 });   // once, outside start
+if (WORDS.has(guess)) ...                                                  // WORDS.size, WORDS.words (the list)
+```
+
+| Call | What it does |
+| --- | --- |
+| `part(text, name)` | The lines after `[name]` up to the next `[...]` line, or `""` |
+| `words(text, { min, max })` | A word list: one word to a line or separated by spaces, `#` lines are notes. Kept upper case, without repeats. `has(word)`, `size`, `words` |
+
+A game must still start when `ctx.data` is `""` (a host that has no data for it): the checker plays it that way too.
+
+**The day.** `start(rand, saved, info)` gets `info.day`: today on the player's own calendar, counted in days since 1
+January 2000. It is a number the page hands in, like the random seed, so the game stays pure and the checker can play
+it on any day (it does: today, the days around it and days far off). For a puzzle every player shares, take the day's
+own random numbers rather than `rand`:
+
+```js
+start: function (rand, saved, info) {
+  var r = kit.days.rand(info.day);                     // the same numbers for everyone today
+  var puzzle = PUZZLES[Math.floor(r() * PUZZLES.length)];
+  var streak = kit.days.streak(saved, info.day);       // { day, streak }: keep it in state.save
+  ...
+}
+```
+
+| Call | What it does |
+| --- | --- |
+| `days.rand(day, salt)` | The random numbers of a day; a `salt` gives the day more than one puzzle |
+| `days.date(day)` | `{ year, month, date, weekday }`: month 1 to 12, weekday 0 (Monday) to 6 (Sunday) |
+| `days.of(year, month, date)` | The day number of a date |
+| `days.label(day)` | `"Wed 16 Dec 2026"` |
+| `days.streak(saved, day)` | A streak after playing on `day`: one more after yesterday, the same twice in a day, 1 after a gap |
+
+The day comes from the player's own clock, so a player can move it. That is fine for a puzzle and a streak; never use
+it for anything that matters more.
+
+**images/** holds the game's pictures: PNG, JPEG or WebP, named with lowercase letters, digits and hyphens
+(`images/mascot.webp`), at most 24 files and 256,000 bytes in all. Draw one with `["image", "mascot", x, y, w, h]`. The
+checker opens every file to see that it is what its name says, and refuses a shape that names a picture the game does
+not have. Keep pictures small: a 128 by 128 WebP is a few kilobytes, and drawn shapes and `kit.pixel` sprites cost
+nothing. A picture must be your own work or openly licensed; say where it came from in the game's README.
+
+Every game in a directory card is carried in it, pictures and data included, so a heavy game makes every card slower
+to open. Start from the template: `npm run new -- my-game --template word`.
 
 ## What a game may not do
 

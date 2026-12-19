@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { readFramework, readGame, readLayouts, readPlugins, readThemesWithProblems } from "../framework/catalog.js";
-import { artName, botProblems, gameProblems, layoutRenderProblems, playProblems } from "../framework/check.js";
+import { LIMITS, botProblems, gameImages, gameProblems, layoutRenderProblems, playProblems } from "../framework/check.js";
 
 const root = resolve(import.meta.dirname, "..");
 const args = process.argv.slice(2);
@@ -73,10 +73,11 @@ for (const d of dirs) {
     console.log(`✗ ${d}`);
     for (const p of problems) console.log("  - " + p);
   } else {
-    const r = playProblems(g.code, framework.kitJs, undefined, Object.keys(g.art ?? {}).map(artName)).report;
-    const b = botProblems(g.code, framework.kitJs).report;
-    const bytes = Object.values(g.art ?? {}).reduce((n, x) => n + (typeof x === "string" ? Buffer.byteLength(x) : x.length), 0);
-    console.log(`✓ ${d}  (a minute of play: ${r.games} games, best ${r.best}, at most ${r.shapes} shapes a frame${b ? `; its bot ${b.won ? "wins" : "ends"} with ${b.score} in ${b.steps} steps, ${b.wins} of ${b.seeds} seeds won` : "; no bot"}${bytes ? `; ${Object.keys(g.art).length} pictures, ${Math.round(bytes / 1024)} KB` : ""})`);
+    const extras = { data: g.data ?? "", images: Object.keys(gameImages(g.images).images) };
+    const r = playProblems(g.code, framework.kitJs, LIMITS.playSteps, extras).report;
+    const b = botProblems(g.code, framework.kitJs, extras).report;
+    const bytes = Object.values(g.images ?? {}).reduce((n, x) => n + x.length, 0);
+    console.log(`✓ ${d}  (a minute of play: ${r.games} games, best ${r.best}, at most ${r.shapes} shapes a frame${b ? `; its bot ${b.won ? "wins" : "ends"} with ${b.score} in ${b.steps} steps, ${b.wins} of ${b.seeds} seeds won` : "; no bot"}${extras.images.length ? `; ${extras.images.length} pictures, ${Math.round(bytes / 1024)} KB` : ""})`);
   }
 }
 if (all) {

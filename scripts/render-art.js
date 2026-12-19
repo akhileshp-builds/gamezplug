@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Pre-renders a game's pictures: every artwork/<id>/<name>.svg becomes games/<id>/art/<name>.webp.
+// Pre-renders a game's pictures: every artwork/<id>/<name>.svg becomes games/<id>/images/<name>.webp.
 //
 //   npm run art -- <id> [--quality 82] [--scale 2]
 //
@@ -35,7 +35,7 @@ try {
 }
 const quality = Math.min(100, Math.max(1, Number(opt("--quality", 82)) || 82)) / 100;
 const scale = Math.min(4, Math.max(1, Number(opt("--scale", 2)) || 2));
-const out = join(root, "games", id, "art");
+const out = join(root, "games", id, "images");
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 const page = await (await browser.newContext({ offline: true })).newPage();
@@ -58,7 +58,7 @@ for (const file of readdirSync(from).filter((n) => /^[a-z][a-z0-9-]{0,23}\.svg$/
   const bytes = Buffer.from(data.url.split(",")[1], "base64");
   const name = file.replace(/\.svg$/, ".webp");
   writeFileSync(join(out, name), bytes);
-  console.log(`games/${id}/art/${name}  ${data.w} x ${data.h}, ${Math.round(bytes.length / 1024)} KB`);
+  console.log(`games/${id}/images/${name}  ${data.w} x ${data.h}, ${Math.round(bytes.length / 1024)} KB`);
 }
 await browser.close();
 console.log(`\nNow run: node scripts/check.js games/${id}`);

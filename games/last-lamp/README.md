@@ -8,7 +8,7 @@ An illustrated interactive story: a dark lighthouse, a storm, and a ship steerin
 - The page is the game's own: a picture for each place, a strip that shows how near the ship is to the reef, words
   that arrive a few letters at a time (any key or tap shows the rest), the choices as buttons laid out with
   `kit.story.wrap`, and on a short page a line of the places you have been and what you carry.
-- Pictures: eight pre-rendered paintings in `art/` (the rock at night, the rock at dawn, the shed, the door, the
+- Pictures: eight pre-rendered paintings in `images/` (the rock at night, the rock at dawn, the shed, the door, the
   cellar, the hall, the lamp room, and the lens on a clear ground), 300 by 136 units each. Their sources are the SVGs
   in `artwork/last-lamp/`; `npm run art -- last-lamp --quality 90` renders them. Everything that moves is drawn on
   top as shapes: the ship (as near as `miles` says), the reef, waves, rain (`kit.scene.rain`), lightning, the bell,

@@ -1,0 +1,52 @@
+{
+  "$schema": "../../framework/game.schema.json",
+  "id": "GAME_ID",
+  "name": "GAME_NAME",
+  "summary": "One line about your game, for cards and search results.",
+  "description": "What the game is, in a few sentences.\n\nA blank line starts a new paragraph.",
+  "category": "word",
+  "tags": [
+    "daily",
+    "words",
+    "keyboard",
+    "touch"
+  ],
+  "author": {
+    "name": "AUTHOR_NAME",
+    "github": "AUTHOR_GITHUB"
+  },
+  "version": "1.0.0",
+  "license": "MIT",
+  "instructions": {
+    "goal": "Find as many words as you can in the day's six letters before the two minutes run out.",
+    "controls": [
+      {
+        "keys": "A letter key, or a tap on a letter",
+        "does": "Add the letter to your word"
+      },
+      {
+        "keys": "Backspace or Erase",
+        "does": "Take the last letter back"
+      },
+      {
+        "keys": "Enter",
+        "does": "Try the word"
+      },
+      {
+        "keys": "Escape",
+        "does": "Pause"
+      }
+    ],
+    "tips": [
+      "Everyone gets the same letters on the same day.",
+      "Find a word every day to keep your streak going."
+    ]
+  },
+  "theme": "grove",
+  "layout": "stacked",
+  "minutes": 2,
+  "art": {
+    "cover": "cover.svg",
+    "alt": "Six round letter tiles under the word PLANET"
+  }
+}
