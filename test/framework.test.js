@@ -10,7 +10,7 @@ import { bundle, pluginProblems, readFramework } from "../framework/catalog.js";
 import { LAYOUTS, LIMITS, checkCommunityTheme, layoutRenderProblems, codeProblems, layoutProblems, metaProblems, playProblems, themeImageProblems, themeProblems } from "../framework/check.js";
 import { svgProblems } from "../framework/svg.js";
 import { createServer } from "../framework/mcp.js";
-import { cardHtml, layoutCss, styleCss, themeCss } from "../framework/card.js";
+import { cardData, cardHtml, hasBot, layoutCss, styleCss, themeCss } from "../framework/card.js";
 
 const root = resolve(import.meta.dirname, "..");
 const { kitJs } = readFramework(root);
@@ -1110,6 +1110,85 @@ test("the runtime offers a demo only for a game with a bot, and a demo keeps not
   assert.match(rt, /demo \? null : plain\(saved\)/);
 });
 
+test("the card finds a game's bot by reading its code, and agrees with the running game for every game and template", async () => {
+  const fs = await import("node:fs");
+  const b = bundle(root);
+  let bots = 0;
+  const files = [...b.games.map((g) => `games/${g.id}`), ...fs.readdirSync(resolve(root, "templates")).map((t) => `templates/${t}`)];
+  for (const dir of files) {
+    const code = fs.readFileSync(resolve(root, dir, "game.js"), "utf8");
+    const data = fs.existsSync(resolve(root, dir, "data.txt")) ? fs.readFileSync(resolve(root, dir, "data.txt"), "utf8") : "";
+    const { factory, kit } = checks.loadGame(code, kitJs);
+    const real = typeof factory({ mode: "dark", kit, data }).bot === "function";
+    assert.equal(hasBot(code), real, `${dir}: write bot as an entry of the object that function game returns`);
+    bots += real ? 1 : 0;
+  }
+  assert.ok(bots >= 10 && bots < files.length);
+  // Every way to write the entry counts; the word elsewhere does not.
+  const body = "width: 100, height: 100, start: function () { return { score: 0, over: false }; }, step: function (s) { return s; }, draw: function () { return []; }";
+  const play = "function (s) { return { a: true }; }";
+  assert.equal(hasBot(ok(`return { ${body}, bot: ${play} };`)), true);
+  assert.equal(hasBot(ok(`var bot = ${play}; return { ${body}, bot };`)), true);
+  assert.equal(hasBot(ok(`var bot = ${play}; return { bot, ${body} };`)), true);
+  assert.equal(hasBot(ok(`return { ${body}, bot(s) { return { a: true }; } };`)), true);
+  assert.equal(hasBot(ok(`if (!ctx.kit) return { bot: 1 }; return { ${body} };`)), false);
+  assert.equal(hasBot(ok(`// bot: a player\n/* return { bot: 1 } */ var help = "return { bot: true }"; return { ${body}, help: help };`)), false);
+  assert.equal(hasBot(ok(`var robot = { bot: ${play} }; return { ${body}, robot: robot };`)), false);
+  assert.equal(hasBot(ok(`return { ${body}, start2: function () { return { bot: 1 }; } };`)), false);
+  assert.equal(hasBot(ok("var q = /[\"'{/]/.test('x'); var t = `}${ { a: '`' }.a }{`; return { " + body + ", bot: " + play + " };")), true);
+  assert.equal(hasBot(ok("var q = /[\"'{/]/.test('x'); var half = 4 / 2 / 1; return { " + body + " };")), false);
+  for (const junk of ["", null, undefined, "function nope() {}", "function game(", "function game(ctx) { return 1; }"]) assert.equal(hasBot(junk), false);
+});
+
+test("Watch a demo: the card offers it beside Play for a game with a bot, and a host can open a game with its demo playing", async () => {
+  const fs = await import("node:fs");
+  const b = bundle(root);
+  const withBot = b.games.find((g) => hasBot(g.code));
+  const without = b.games.find((g) => !hasBot(g.code));
+  assert.ok(withBot && without);
+  // The card's data says which games have a demo, and nothing for the others.
+  const data = cardData(b, {});
+  assert.equal(data.games.find((g) => g.id === withBot.id).demo, true);
+  assert.equal("demo" in data.games.find((g) => g.id === without.id), false);
+  // The card: a second button, which opens the board with the bot at the controls; the player starts it at once.
+  const ui = fs.readFileSync(resolve(root, "framework/card-ui.js"), "utf8");
+  assert.match(ui, /return g\.demo \? '<button class="btn" data-play="' \+ esc\(g\.id\) \+ '" data-demo>Watch a demo<\/button>' : "";/);
+  assert.match(ui, /state\.demo = t\.hasAttribute\("data-demo"\);/);
+  assert.match(ui, /state\.demo = state\.view === "play" && out\.demo === true;/);
+  assert.match(ui, /demo: state\.demo,/);
+  const rt = fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8");
+  assert.match(rt, /if \(o\.demo === true && hasBot\) begin\(true\);\s+else if \(o\.autoplay\) begin\(\);/);
+  // A page that embeds the card can ask for the demo, and the card is told.
+  const html = cardHtml(b, { host: "web", games: [withBot], single: true, start: { view: "play", game: withBot.id, demo: true } });
+  assert.match(html, /"start":\{"view":"play","game":"[a-z0-9-]+","demo":true\}/);
+  // The plug-in: play_game takes demo, says what happened, and tells the card.
+  const s = createServer(b, { kind: "directory" });
+  const tools = (await s.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result.tools;
+  const tool = tools.find((t) => t.name === "play_game");
+  assert.equal(tool.inputSchema.properties.demo.type, "boolean");
+  assert.deepEqual(tool.inputSchema.required, ["game"]);
+  assert.equal(tool.outputSchema.properties.demo.type, "boolean");
+  assert.equal("demo" in tools.find((t) => t.name === "get_game").inputSchema.properties, false);
+  const call = async (srv, args) => (await srv.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "play_game", arguments: args } })).body.result;
+  const shown = await call(s, { game: withBot.id, demo: true });
+  assert.deepEqual([shown.structuredContent.view, shown.structuredContent.game, shown.structuredContent.demo], ["play", withBot.id, true]);
+  assert.match(shown.content[0].text, /is open in the card with its demo playing/);
+  const plain = await call(s, { game: withBot.id });
+  assert.equal("demo" in plain.structuredContent, false);
+  assert.match(plain.content[0].text, /is open in the card\. Press Play to start\./);
+  const off = await call(s, { game: withBot.id, demo: false });
+  assert.equal("demo" in off.structuredContent, false);
+  const none = await call(s, { game: without.id, demo: true });
+  assert.equal("demo" in none.structuredContent, false);
+  assert.match(none.content[0].text, /has no demo\. It is open in the card\. Press Play to start\./);
+  // A game's own plug-in takes it too.
+  const one = createServer(b, { kind: "game", gameId: withBot.id });
+  const oneTool = (await one.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result.tools.find((t) => t.name === "play_game");
+  assert.equal(oneTool.inputSchema.properties.demo.type, "boolean");
+  assert.equal((await call(one, { demo: true })).structuredContent.demo, true);
+  assert.equal("demo" in (await call(one, {})).structuredContent, false);
+});
+
 const WEBP = Buffer.from("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoQAAgAAUAmJaQAA3AA/vuUAAA=", "base64");
 
 test("glows, gradients and pictures are shapes the runtime can paint as SVG", async () => {
@@ -1418,6 +1497,72 @@ test("Beacon Moon's models are real Blender exports, packed into its data.txt as
   assert.deepEqual(withData.problems, []);
   assert.ok(withData.report.triangles > 2500, "the moon, the lander and the trees");
   assert.deepEqual(playProblems(code, kitJs, 600, { data: "", images }).problems, []);
+});
+
+test("Beacon Moon: a swipe steers gently and by how far the finger slides, and a tapped spot is always reached", () => {
+  const data = readFileSync(resolve(root, "games/beacon-moon/data.txt"), "utf8");
+  const { factory, kit } = checks.loadGame(readFileSync(resolve(root, "games/beacon-moon/game.js"), "utf8"), kitJs, 5000);
+  const none = { left: false, right: false, up: false, down: false, a: false, back: false };
+  const idle = { x: 0, y: 0, down: false, hit: false, up: false, fromX: 0, fromY: 0 };
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const open = (warm = 30) => {
+    const g = factory({ mode: "dark", kit, data });
+    // The same made-up dice for every run, so the nights are the same each time.
+    let seed = 7;
+    const rand = () => {
+      seed = (seed + 0x6d2b79f5) >>> 0;
+      let t = seed;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const w = { s: g.start(rand, null, { day: 20000 }) };
+    w.step = (pointer, keys = {}) => (w.s = g.step(w.s, { ...none, ...keys, hit: { ...none }, typed: "", pointer }, rand) || w.s);
+    for (let i = 0; i < warm; i++) w.step(idle);
+    return w;
+  };
+  // Degrees steered to the right over half a second (walking round the moon is left out).
+  const steered = (inputAt) => {
+    const w = open();
+    let total = 0;
+    for (let i = 0; i < 30; i++) {
+      const side = cross(w.s.p, w.s.h);
+      w.step(...inputAt(i));
+      total += (Math.asin(dot(w.s.h, side)) * 180) / Math.PI;
+    }
+    return total;
+  };
+  const swipe = (fx, fy, dx, dy) => steered((i) => [{ x: fx + dx * Math.min(1, (i + 1) / 8), y: fy + dy * Math.min(1, (i + 1) / 8), down: true, hit: i === 0, up: false, fromX: fx, fromY: fy }]);
+  const arrow = steered(() => [idle, { right: true }]);
+  assert.ok(arrow > 80, "the arrows turn sharply");
+  const short = swipe(120, 230, 25, 0);
+  const medium = swipe(120, 230, 50, 0);
+  const long = swipe(120, 230, 110, 0);
+  assert.ok(short > 5 && short < medium && medium < long, "the further the finger slides, the more Lumi turns");
+  assert.ok(long < arrow * 0.5, "a swipe never turns as sharply as the arrows");
+  assert.ok(Math.abs(swipe(120, 230, -50, 0) + medium) < 0.5, "left is the mirror of right");
+  // Where the finger lands does not matter, only how far it slides; a swipe up or down does not steer.
+  assert.ok(Math.abs(swipe(30, 230, 25, 0) - short) < 0.5 && Math.abs(swipe(120, 40, 25, 0) - short) < 0.5);
+  assert.ok(Math.abs(swipe(120, 260, 0, -80)) < 0.5);
+  // A tap (lifted without sliding) is a place to walk to, also right beside Lumi, where it once walked in circles.
+  let reached = 0;
+  for (const keys of [{}, { up: true }]) {
+    for (let y = 130; y <= 310; y += 30) {
+      for (let x = 15; x <= 225; x += 30) {
+        const w = open();
+        w.step({ x, y, down: true, hit: true, up: false, fromX: x, fromY: y });
+        assert.equal(w.s.goal, null, "nothing happens before the finger lifts");
+        w.step({ x, y, down: false, hit: false, up: true, fromX: x, fromY: y });
+        if (!w.s.goal) continue;
+        let n = 0;
+        while (w.s.goal && !w.s.over && n < 420) w.step(idle, keys), n++;
+        assert.ok(!w.s.goal || w.s.over, "tap at " + x + ", " + y + ": Lumi gets there");
+        reached++;
+      }
+    }
+  }
+  assert.ok(reached > 40, "most taps on the lower board land on the moon");
 });
 
 test("the three template makes a game that passes, and its bot finishes it", async () => {

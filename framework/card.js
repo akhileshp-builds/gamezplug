@@ -141,12 +141,102 @@ export function layoutJs(layouts = [], games = null) {
 }
 
 
+/**
+ * Whether game.js returns a `bot` (a player written in code, which "Watch a demo" shows), read from its text: the
+ * code is not run, so a server may ask. It looks at the keys of the object that `function game` returns last, with
+ * strings, comments and regular expressions set aside. A game that builds that object elsewhere reads as "no bot":
+ * the card then shows no button for it, and the board's own start screen still offers the demo. The player asks the
+ * running game before it starts one.
+ */
+export function hasBot(code) {
+  const src = String(code ?? "");
+  let text = "";
+  for (let i = 0; i < src.length; ) {
+    const c = src[i];
+    if (c === "/" && src[i + 1] === "/") {
+      while (i < src.length && src[i] !== "\n") i++;
+    } else if (c === "/" && src[i + 1] === "*") {
+      const end = src.indexOf("*/", i + 2);
+      i = end < 0 ? src.length : end + 2;
+    } else if (c === '"' || c === "'") {
+      i++;
+      while (i < src.length && src[i] !== c && src[i] !== "\n") i += src[i] === "\\" ? 2 : 1;
+      i++;
+      text += '""';
+    } else if (c === "`") {
+      // A template string, with what it holds in ${...}.
+      let open = 0;
+      i++;
+      while (i < src.length && (open > 0 || src[i] !== "`")) {
+        if (src[i] === "\\") i++;
+        else if (open === 0 && src[i] === "$" && src[i + 1] === "{") {
+          open = 1;
+          i++;
+        } else if (open > 0 && src[i] === "{") open++;
+        else if (open > 0 && src[i] === "}") open--;
+        i++;
+      }
+      i++;
+      text += '""';
+    } else if (c === "/" && (/(^|[(,=:[!&|?{};+\-*%<>~^])\s*$/.test(text) || /\b(return|typeof|case|void|delete|do|else|in|of)\s*$/.test(text))) {
+      // A regular expression (a slash where a value begins), to its closing slash; a class [...] may hold one.
+      let cls = false;
+      i++;
+      while (i < src.length && src[i] !== "\n" && (cls || src[i] !== "/")) {
+        if (src[i] === "\\") i++;
+        else if (src[i] === "[") cls = true;
+        else if (src[i] === "]") cls = false;
+        i++;
+      }
+      i++;
+      text += "0";
+    } else {
+      text += c;
+      i++;
+    }
+  }
+  const at = text.search(/\bfunction\s+game\s*\(/);
+  const body = at < 0 ? -1 : text.indexOf("{", text.indexOf(")", at));
+  if (body < 0) return false;
+  // The last `return {` directly inside the body of game, and where that body ends.
+  let depth = 0;
+  let last = -1;
+  let end = text.length;
+  for (let i = body; i < text.length; i++) {
+    const c = text[i];
+    if (c === "{" || c === "(" || c === "[") depth++;
+    else if (c === "}" || c === ")" || c === "]") {
+      if (--depth === 0) {
+        end = i;
+        break;
+      }
+    } else if (depth === 1 && c === "r" && !/[\w$.]/.test(text[i - 1] ?? "")) {
+      const m = /^return\s*\{/.exec(text.slice(i, i + 80));
+      if (m) last = i + m[0].length - 1;
+    }
+  }
+  if (last < 0) return false;
+  // That object's own entries, without what is nested in them: `bot: f`, `bot,` and `bot(s) {...}` all count.
+  let entries = "";
+  depth = 0;
+  for (let i = last; i < end; i++) {
+    const c = text[i];
+    if (c === "{" || c === "(" || c === "[") depth++;
+    else if (c === "}" || c === ")" || c === "]") {
+      if (--depth === 0) break;
+    } else if (depth === 1) entries += c;
+  }
+  return entries.split(",").some((e) => /^\s*bot\s*(:|$)/.test(e));
+}
+
 /** The catalog as the card reads it: no code, covers as data: addresses. */
 export function cardData(bundle, opts = {}) {
   const games = (opts.games ?? bundle.games).map((g) => ({
     id: g.id, name: g.name, summary: g.summary, description: g.description, category: g.category, tags: g.tags,
     author: { name: g.author.name }, version: g.version, instructions: g.instructions, theme: g.theme, layout: g.layout,
     minutes: g.minutes, cover: g.cover, alt: g.art?.alt ?? `${g.name} cover art`,
+    // A game with a bot gets "Watch a demo" beside Play.
+    ...(hasBot(g.code) ? { demo: true } : {}),
   }));
   const ids = new Set(games.map((g) => g.id));
   return {

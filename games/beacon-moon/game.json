@@ -7,7 +7,7 @@
   "category": "arcade",
   "tags": ["3d", "webgl", "blender", "keyboard", "touch", "levels"],
   "author": { "name": "BizPlug", "github": "msg2ai", "url": "https://www.bizplug.ai" },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "MIT",
   "instructions": {
     "goal": "Light every beacon on the moon, three nights running. A meteor that lands on Lumi costs one of its three lives.",
@@ -15,7 +15,8 @@
       { "keys": "Left and right", "does": "Steer Lumi, who never stops walking" },
       { "keys": "Up", "does": "Hurry" },
       { "keys": "Down", "does": "Go slowly" },
-      { "keys": "Tap or drag on the moon", "does": "Walk to that spot; tap the sky to turn that way" },
+      { "keys": "Swipe left or right", "does": "Turn gently: the further the finger slides, the more" },
+      { "keys": "Tap the moon", "does": "Walk to that spot" },
       { "keys": "P or Escape", "does": "Pause" }
     ],
     "tips": [
