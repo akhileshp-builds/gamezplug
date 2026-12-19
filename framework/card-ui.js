@@ -148,7 +148,7 @@
   }
 
   // ---- State ----
-  var state = { view: "directory", tab: "games", game: null, q: "", cat: "", best: {}, saves: {}, from: "directory" };
+  var state = { view: "directory", tab: "games", game: null, q: "", cat: "", best: {}, saves: {}, from: "directory", demo: false };
   var player = null;
   function loadBest() {
     try {
@@ -199,6 +199,8 @@
     if (out.game && byId[out.game]) {
       state.game = out.game;
       state.view = out.view === "play" ? "play" : "detail";
+      // demo: true opens the game with its own player at the controls (a game without one waits for Play).
+      state.demo = state.view === "play" && out.demo === true;
     } else if (out.view === "plugins") {
       state.view = "directory";
       state.tab = "plugins";
@@ -262,7 +264,7 @@
         out +=
           '<section class="hero" data-open="' + esc(f.id) + '" role="button" tabindex="0">' + cover(f, "hero-art") +
           '<div class="hero-text"><span class="eyebrow">Featured</span><h2>' + esc(f.name) + "</h2><p>" + esc(f.summary) + "</p>" +
-          '<span class="actions"><button class="btn primary" data-play="' + esc(f.id) + '">Play</button></span></div></section>';
+          '<span class="actions"><button class="btn primary" data-play="' + esc(f.id) + '">Play</button>' + watch(f) + "</span></div></section>";
       }
       var recent = D.recent.map(function (id) { return byId[id]; }).filter(Boolean);
       if (recent.length) out += '<h3 class="label">Recently added</h3><div class="row">' + recent.map(tile).join("") + "</div>";
@@ -285,6 +287,10 @@
       (D.site.url ? '<p class="foot"><button class="link" data-href="' + esc(D.site.url + "/create") + '">Make your own gaming plug-in</button></p>' : "")
     );
   }
+  /** "Watch a demo" for a game that has a bot: it opens the game with its own player at the controls. */
+  function watch(g) {
+    return g.demo ? '<button class="btn" data-play="' + esc(g.id) + '" data-demo>Watch a demo</button>' : "";
+  }
   function detail(g) {
     var ins = g.instructions;
     return (
@@ -293,7 +299,7 @@
       '<div class="page-body"><span class="eyebrow">' + esc(catName(g.category)) + " · " + esc(g.minutes ? "about " + g.minutes + " min" : "1 player") + "</span>" +
       "<h1>" + esc(g.name) + "</h1>" +
       '<p class="by">by ' + esc(g.author.name) + " · v" + esc(g.version) + "</p>" +
-      '<div class="actions"><button class="btn primary" data-play="' + esc(g.id) + '">Play</button>' +
+      '<div class="actions"><button class="btn primary" data-play="' + esc(g.id) + '">Play</button>' + watch(g) +
       (state.best[g.id] ? '<span class="best">Your best ' + esc(state.best[g.id]) + "</span>" : "") + "</div>" +
       g.description.split(/\n\s*\n/).map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") +
       '<h3 class="label">How to play</h3><p>' + esc(ins.goal) + "</p>" +
@@ -423,6 +429,9 @@
         onSave: function (d) { saveSave(g.id, d); },
         // On the website the page around the frame is the game's page: no way back inside the frame.
         onExit: D.single && D.host === "web" ? null : function () { state.view = "detail"; render(); },
+        // Set by the button that was pressed (Play: false) or by the host's tool result, so it holds when the
+        // card draws this screen again as it starts.
+        demo: state.demo,
         // A game that stopped working, reported as BizPlug's card reports its errors (above).
         onError: function (e) { crashReport("game", e); },
         onEnd: function (r) {
@@ -432,6 +441,16 @@
         },
       });
       layOut();
+      // A demo began while the board was still out of sight; now that the layout holds it, it can take the keys
+      // ("press a key to play").
+      var board = state.demo ? app.querySelector(".g-stage") : null;
+      if (board) {
+        try {
+          board.focus({ preventScroll: true });
+        } catch (e) {
+          /* no focus */
+        }
+      }
     } else if (state.view === "detail" && g) {
       app.innerHTML = '<div data-theme="' + esc(g.theme) + '">' + part(g, "header") + detail(g) + part(g, "footer") + "</div>";
     } else {
@@ -462,6 +481,7 @@
       e.stopPropagation();
       state.game = t.getAttribute("data-play");
       state.view = "play";
+      state.demo = t.hasAttribute("data-demo");
     } else if (t.hasAttribute("data-open")) {
       state.game = t.getAttribute("data-open");
       state.view = "detail";

@@ -532,8 +532,14 @@ bot: function (s) {
 }
 ```
 
-- **A demo.** A game with a bot gets a "Watch a demo" button next to Play. The demo keeps no score and no save,
-  and any key or tap hands the game back.
+- **A demo.** A game with a bot gets a "Watch a demo" button next to Play: on the board's start screen, on the
+  game's page in the card and on the featured game. The demo keeps no score and no save, and any key or tap ends it
+  and brings up Play. The plug-in's `play_game` tool takes `demo: true` ("show me a demo of Comet Watch"), and a
+  page that embeds the card opens a game that way with `start: { view: "play", game: id, demo: true }`
+  (`/play/<id>?view=play&demo=1` on the local server).
+- The card finds the bot by reading game.js, without running it (`hasBot` in `card.js`): write `bot` as an entry of
+  the object that `function game` returns, as above. A game that builds that object elsewhere still has its demo on
+  the board's start screen, and no button beside Play in the card.
 - **Proof.** The checker lets the bot play from a fresh start on two seeds, and a bot that does not finish a game
   (`over`) within ten minutes of game time is refused. `npm run check` prints how it did: "its bot wins with 7470 in
   5387 steps". For a game that can be won, write the bot to win: it is the proof that every level can be finished.

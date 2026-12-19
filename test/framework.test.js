@@ -10,7 +10,7 @@ import { bundle, pluginProblems, readFramework } from "../framework/catalog.js";
 import { LAYOUTS, LIMITS, checkCommunityTheme, layoutRenderProblems, codeProblems, layoutProblems, metaProblems, playProblems, themeImageProblems, themeProblems } from "../framework/check.js";
 import { svgProblems } from "../framework/svg.js";
 import { createServer } from "../framework/mcp.js";
-import { cardHtml, layoutCss, styleCss, themeCss } from "../framework/card.js";
+import { cardData, cardHtml, hasBot, layoutCss, styleCss, themeCss } from "../framework/card.js";
 
 const root = resolve(import.meta.dirname, "..");
 const { kitJs } = readFramework(root);
@@ -1108,6 +1108,85 @@ test("the runtime offers a demo only for a game with a bot, and a demo keeps not
   assert.match(rt, /if \(!me\.demo && \(\+\+me\.frames % 30 === 0/);
   assert.match(rt, /if \(gs && gs\.over && me\.demo\) \{\s+draw\(\);\s+return endDemo/);
   assert.match(rt, /demo \? null : plain\(saved\)/);
+});
+
+test("the card finds a game's bot by reading its code, and agrees with the running game for every game and template", async () => {
+  const fs = await import("node:fs");
+  const b = bundle(root);
+  let bots = 0;
+  const files = [...b.games.map((g) => `games/${g.id}`), ...fs.readdirSync(resolve(root, "templates")).map((t) => `templates/${t}`)];
+  for (const dir of files) {
+    const code = fs.readFileSync(resolve(root, dir, "game.js"), "utf8");
+    const data = fs.existsSync(resolve(root, dir, "data.txt")) ? fs.readFileSync(resolve(root, dir, "data.txt"), "utf8") : "";
+    const { factory, kit } = checks.loadGame(code, kitJs);
+    const real = typeof factory({ mode: "dark", kit, data }).bot === "function";
+    assert.equal(hasBot(code), real, `${dir}: write bot as an entry of the object that function game returns`);
+    bots += real ? 1 : 0;
+  }
+  assert.ok(bots >= 10 && bots < files.length);
+  // Every way to write the entry counts; the word elsewhere does not.
+  const body = "width: 100, height: 100, start: function () { return { score: 0, over: false }; }, step: function (s) { return s; }, draw: function () { return []; }";
+  const play = "function (s) { return { a: true }; }";
+  assert.equal(hasBot(ok(`return { ${body}, bot: ${play} };`)), true);
+  assert.equal(hasBot(ok(`var bot = ${play}; return { ${body}, bot };`)), true);
+  assert.equal(hasBot(ok(`var bot = ${play}; return { bot, ${body} };`)), true);
+  assert.equal(hasBot(ok(`return { ${body}, bot(s) { return { a: true }; } };`)), true);
+  assert.equal(hasBot(ok(`if (!ctx.kit) return { bot: 1 }; return { ${body} };`)), false);
+  assert.equal(hasBot(ok(`// bot: a player\n/* return { bot: 1 } */ var help = "return { bot: true }"; return { ${body}, help: help };`)), false);
+  assert.equal(hasBot(ok(`var robot = { bot: ${play} }; return { ${body}, robot: robot };`)), false);
+  assert.equal(hasBot(ok(`return { ${body}, start2: function () { return { bot: 1 }; } };`)), false);
+  assert.equal(hasBot(ok("var q = /[\"'{/]/.test('x'); var t = `}${ { a: '`' }.a }{`; return { " + body + ", bot: " + play + " };")), true);
+  assert.equal(hasBot(ok("var q = /[\"'{/]/.test('x'); var half = 4 / 2 / 1; return { " + body + " };")), false);
+  for (const junk of ["", null, undefined, "function nope() {}", "function game(", "function game(ctx) { return 1; }"]) assert.equal(hasBot(junk), false);
+});
+
+test("Watch a demo: the card offers it beside Play for a game with a bot, and a host can open a game with its demo playing", async () => {
+  const fs = await import("node:fs");
+  const b = bundle(root);
+  const withBot = b.games.find((g) => hasBot(g.code));
+  const without = b.games.find((g) => !hasBot(g.code));
+  assert.ok(withBot && without);
+  // The card's data says which games have a demo, and nothing for the others.
+  const data = cardData(b, {});
+  assert.equal(data.games.find((g) => g.id === withBot.id).demo, true);
+  assert.equal("demo" in data.games.find((g) => g.id === without.id), false);
+  // The card: a second button, which opens the board with the bot at the controls; the player starts it at once.
+  const ui = fs.readFileSync(resolve(root, "framework/card-ui.js"), "utf8");
+  assert.match(ui, /return g\.demo \? '<button class="btn" data-play="' \+ esc\(g\.id\) \+ '" data-demo>Watch a demo<\/button>' : "";/);
+  assert.match(ui, /state\.demo = t\.hasAttribute\("data-demo"\);/);
+  assert.match(ui, /state\.demo = state\.view === "play" && out\.demo === true;/);
+  assert.match(ui, /demo: state\.demo,/);
+  const rt = fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8");
+  assert.match(rt, /if \(o\.demo === true && hasBot\) begin\(true\);\s+else if \(o\.autoplay\) begin\(\);/);
+  // A page that embeds the card can ask for the demo, and the card is told.
+  const html = cardHtml(b, { host: "web", games: [withBot], single: true, start: { view: "play", game: withBot.id, demo: true } });
+  assert.match(html, /"start":\{"view":"play","game":"[a-z0-9-]+","demo":true\}/);
+  // The plug-in: play_game takes demo, says what happened, and tells the card.
+  const s = createServer(b, { kind: "directory" });
+  const tools = (await s.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result.tools;
+  const tool = tools.find((t) => t.name === "play_game");
+  assert.equal(tool.inputSchema.properties.demo.type, "boolean");
+  assert.deepEqual(tool.inputSchema.required, ["game"]);
+  assert.equal(tool.outputSchema.properties.demo.type, "boolean");
+  assert.equal("demo" in tools.find((t) => t.name === "get_game").inputSchema.properties, false);
+  const call = async (srv, args) => (await srv.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "play_game", arguments: args } })).body.result;
+  const shown = await call(s, { game: withBot.id, demo: true });
+  assert.deepEqual([shown.structuredContent.view, shown.structuredContent.game, shown.structuredContent.demo], ["play", withBot.id, true]);
+  assert.match(shown.content[0].text, /is open in the card with its demo playing/);
+  const plain = await call(s, { game: withBot.id });
+  assert.equal("demo" in plain.structuredContent, false);
+  assert.match(plain.content[0].text, /is open in the card\. Press Play to start\./);
+  const off = await call(s, { game: withBot.id, demo: false });
+  assert.equal("demo" in off.structuredContent, false);
+  const none = await call(s, { game: without.id, demo: true });
+  assert.equal("demo" in none.structuredContent, false);
+  assert.match(none.content[0].text, /has no demo\. It is open in the card\. Press Play to start\./);
+  // A game's own plug-in takes it too.
+  const one = createServer(b, { kind: "game", gameId: withBot.id });
+  const oneTool = (await one.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result.tools.find((t) => t.name === "play_game");
+  assert.equal(oneTool.inputSchema.properties.demo.type, "boolean");
+  assert.equal((await call(one, { demo: true })).structuredContent.demo, true);
+  assert.equal("demo" in (await call(one, {})).structuredContent, false);
 });
 
 const WEBP = Buffer.from("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoQAAgAAUAmJaQAA3AA/vuUAAA=", "base64");

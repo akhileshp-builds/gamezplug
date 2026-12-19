@@ -1476,7 +1476,9 @@
       });
     }
 
-    if (o.autoplay) begin();
+    // o.demo: opened by "Watch a demo" (a button beside Play, or a host that asked for it): the bot begins at once.
+    if (o.demo === true && hasBot) begin(true);
+    else if (o.autoplay) begin();
     return {
       restart: begin,
       destroy: function () {
