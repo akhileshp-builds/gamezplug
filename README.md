@@ -27,7 +27,7 @@ npm run dev                                                # http://localhost:87
 ```
 
 Edit `games/star-catcher/game.js`, `game.json` and `cover.svg`, and the page shows your change on the next reload.
-When it plays well, run `npm run check -- games/star-catcher` and open a pull request. [CONTRIBUTING.md](CONTRIBUTING.md)
+When it plays well, run `npm run check -- games/star-catcher` and open a pull request: publishing a game is free. [CONTRIBUTING.md](CONTRIBUTING.md)
 has the whole path, from the idea to the directory.
 
 ## How a game works
