@@ -1420,6 +1420,72 @@ test("Beacon Moon's models are real Blender exports, packed into its data.txt as
   assert.deepEqual(playProblems(code, kitJs, 600, { data: "", images }).problems, []);
 });
 
+test("Beacon Moon: a swipe steers gently and by how far the finger slides, and a tapped spot is always reached", () => {
+  const data = readFileSync(resolve(root, "games/beacon-moon/data.txt"), "utf8");
+  const { factory, kit } = checks.loadGame(readFileSync(resolve(root, "games/beacon-moon/game.js"), "utf8"), kitJs, 5000);
+  const none = { left: false, right: false, up: false, down: false, a: false, back: false };
+  const idle = { x: 0, y: 0, down: false, hit: false, up: false, fromX: 0, fromY: 0 };
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const open = (warm = 30) => {
+    const g = factory({ mode: "dark", kit, data });
+    // The same made-up dice for every run, so the nights are the same each time.
+    let seed = 7;
+    const rand = () => {
+      seed = (seed + 0x6d2b79f5) >>> 0;
+      let t = seed;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const w = { s: g.start(rand, null, { day: 20000 }) };
+    w.step = (pointer, keys = {}) => (w.s = g.step(w.s, { ...none, ...keys, hit: { ...none }, typed: "", pointer }, rand) || w.s);
+    for (let i = 0; i < warm; i++) w.step(idle);
+    return w;
+  };
+  // Degrees steered to the right over half a second (walking round the moon is left out).
+  const steered = (inputAt) => {
+    const w = open();
+    let total = 0;
+    for (let i = 0; i < 30; i++) {
+      const side = cross(w.s.p, w.s.h);
+      w.step(...inputAt(i));
+      total += (Math.asin(dot(w.s.h, side)) * 180) / Math.PI;
+    }
+    return total;
+  };
+  const swipe = (fx, fy, dx, dy) => steered((i) => [{ x: fx + dx * Math.min(1, (i + 1) / 8), y: fy + dy * Math.min(1, (i + 1) / 8), down: true, hit: i === 0, up: false, fromX: fx, fromY: fy }]);
+  const arrow = steered(() => [idle, { right: true }]);
+  assert.ok(arrow > 80, "the arrows turn sharply");
+  const short = swipe(120, 230, 25, 0);
+  const medium = swipe(120, 230, 50, 0);
+  const long = swipe(120, 230, 110, 0);
+  assert.ok(short > 5 && short < medium && medium < long, "the further the finger slides, the more Lumi turns");
+  assert.ok(long < arrow * 0.5, "a swipe never turns as sharply as the arrows");
+  assert.ok(Math.abs(swipe(120, 230, -50, 0) + medium) < 0.5, "left is the mirror of right");
+  // Where the finger lands does not matter, only how far it slides; a swipe up or down does not steer.
+  assert.ok(Math.abs(swipe(30, 230, 25, 0) - short) < 0.5 && Math.abs(swipe(120, 40, 25, 0) - short) < 0.5);
+  assert.ok(Math.abs(swipe(120, 260, 0, -80)) < 0.5);
+  // A tap (lifted without sliding) is a place to walk to, also right beside Lumi, where it once walked in circles.
+  let reached = 0;
+  for (const keys of [{}, { up: true }]) {
+    for (let y = 130; y <= 310; y += 30) {
+      for (let x = 15; x <= 225; x += 30) {
+        const w = open();
+        w.step({ x, y, down: true, hit: true, up: false, fromX: x, fromY: y });
+        assert.equal(w.s.goal, null, "nothing happens before the finger lifts");
+        w.step({ x, y, down: false, hit: false, up: true, fromX: x, fromY: y });
+        if (!w.s.goal) continue;
+        let n = 0;
+        while (w.s.goal && !w.s.over && n < 420) w.step(idle, keys), n++;
+        assert.ok(!w.s.goal || w.s.over, "tap at " + x + ", " + y + ": Lumi gets there");
+        reached++;
+      }
+    }
+  }
+  assert.ok(reached > 40, "most taps on the lower board land on the moon");
+});
+
 test("the three template makes a game that passes, and its bot finishes it", async () => {
   const { botProblems } = await import("../framework/check.js");
   const code = readFileSync(resolve(root, "templates/three/game.js"), "utf8");

@@ -4,7 +4,8 @@ Lumi, a small round robot, walks round a tiny moon that has gone dark. Lumi neve
 and each one you pass lights up and shines on the ground around it. Keep out of the red rings, where a meteor is
 about to land. Three nights (dusk, deep night, the hour before dawn), three lives.
 
-Steer with left and right (A and D), hurry with up, go slowly with down, or tap the moon where Lumi should go.
+Steer with left and right (A and D), hurry with up, go slowly with down. On a touch screen, swipe left or right to
+turn gently (the further the finger slides, the more), or tap the moon where Lumi should go.
 "Watch a demo" on the start screen lets the game's own player (`bot` in game.js) light all three nights.
 
 ## How it is made

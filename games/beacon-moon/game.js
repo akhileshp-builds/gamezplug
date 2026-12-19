@@ -12,6 +12,11 @@ function game(ctx) {
   var SEA = -0.07;
   var FOV = 48;
   var FL = H / 2 / Math.tan((FOV * Math.PI) / 360);
+  // A finger steers more gently than the arrows: at most GENTLE of their turn, reached once it has slid WHEEL across
+  // the board from where it touched down. A press that slides less than SLIP is a tap.
+  var GENTLE = 0.5;
+  var WHEEL = 70;
+  var SLIP = 10;
   var light = ctx.mode === "light";
   // Where the game begins (a flat meadow), which way Lumi looks there, and where its lander stands, just behind.
   var BEGIN = [0.8254, -0.4768, -0.3024];
@@ -193,7 +198,7 @@ function game(ctx) {
     return s;
   }
   function start(rand) {
-    var s = { score: 0, lives: 3, night: 0, t: 0, p: BEGIN.slice(), h: AHEAD.slice(), c: AHEAD.slice(), hurt: 0, goal: null, over: false, won: false };
+    var s = { score: 0, lives: 3, night: 0, t: 0, p: BEGIN.slice(), h: AHEAD.slice(), c: AHEAD.slice(), hurt: 0, goal: null, finger: 0, wheel: 0, over: false, won: false };
     return night(s, rand);
   }
 
@@ -238,27 +243,50 @@ function game(ctx) {
       }
     }
 
-    // Steering: the arrows, or a finger. A tap on the moon is a place to walk to; a tap on the sky turns that way.
+    // Steering: the arrows, or a finger. A swipe is a steering wheel: Lumi turns by how far the finger has slid
+    // sideways from where it touched down, and never as sharply as the arrows. A tap on the moon (a press that is
+    // lifted without sliding) is a place to walk to.
     var turn = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     var pt = input.pointer;
+    var wheel = 0;
     if (pt && pt.down) {
-      var ray = T.ray(T.view(0, 0, W, H, eye(s), []), pt.x, pt.y);
-      var b = ray ? ray[0] * ray[3] + ray[1] * ray[4] + ray[2] * ray[5] : 0;
-      var disc = ray ? b * b - (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2] - R * R) : -1;
-      if (disc > 0) s.goal = unit(plus([ray[0], ray[1], ray[2]], [ray[3], ray[4], ray[5]], -b - Math.sqrt(disc)));
-      else {
+      // 1: the finger is down and has not slid yet. 2: it has, so this press is a swipe.
+      if (pt.hit || !s.finger) s.finger = 1;
+      var dx = pt.x - pt.fromX;
+      var dy = pt.y - pt.fromY;
+      if (dx * dx + dy * dy > SLIP * SLIP) s.finger = 2;
+      if (s.finger === 2) {
         s.goal = null;
-        turn = pt.x < W / 2 ? -1 : 1;
+        wheel = kit.clamp(dx / WHEEL, -1, 1) * GENTLE;
       }
+    } else {
+      if (pt && pt.up && s.finger === 1) {
+        var ray = T.ray(T.view(0, 0, W, H, eye(s), []), pt.x, pt.y);
+        var b = ray ? ray[0] * ray[3] + ray[1] * ray[4] + ray[2] * ray[5] : 0;
+        var disc = ray ? b * b - (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2] - R * R) : -1;
+        if (disc > 0) s.goal = unit(plus([ray[0], ray[1], ray[2]], [ray[3], ray[4], ray[5]], -b - Math.sqrt(disc)));
+      }
+      s.finger = 0;
     }
+    // The wheel is eased, so the turn begins and ends softly.
+    s.wheel = (s.wheel || 0) + (wheel - (s.wheel || 0)) * 0.3;
+    var side = cross(s.p, s.h);
+    var speed = input.up ? 0.075 : input.down ? 0.022 : 0.05;
     if (turn) s.goal = null;
     else if (s.goal) {
       if (apart(s.goal, s.p) < 0.5) s.goal = null;
-      else turn = toward(s, s.goal);
-    }
-    var side = cross(s.p, s.h);
+      else {
+        turn = toward(s, s.goal);
+        // A spot close beside Lumi lies inside its turning circle, and it would walk round it for ever: it goes
+        // slowly there, which turns tightly enough to arrive.
+        var to = plus(s.goal, s.p, -dot(s.goal, s.p));
+        var round = speed / 0.05;
+        var off = Math.abs(dot(side, to)) * R - round;
+        var on = dot(s.h, to) * R;
+        if (off * off + on * on < (round - 0.4) * (round - 0.4)) speed = 0.022;
+      }
+    } else turn = s.wheel;
     s.h = unit(plus(plus([0, 0, 0], s.h, Math.cos(turn * 0.05)), side, Math.sin(turn * 0.05)));
-    var speed = input.up ? 0.075 : input.down ? 0.022 : 0.05;
     s.p = unit(plus(s.p, s.h, speed / R));
     // The lander is in the way: Lumi slides round it.
     var gap = apart(s.p, HOME);
@@ -491,7 +519,7 @@ function game(ctx) {
     height: H,
     controls: ["left", "right", "up", "down"],
     pointer: true,
-    help: "Lumi never stops walking. Steer left and right (or tap where to go) to light every beacon. Keep out of the red rings: a meteor lands there.",
+    help: "Lumi never stops walking. Steer left and right, swipe to turn gently, or tap where to go, and light every beacon. Keep out of the red rings: a meteor lands there.",
     start: start,
     step: step,
     draw: draw,
