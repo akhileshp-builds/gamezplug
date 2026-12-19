@@ -133,6 +133,7 @@ step: function (s, input) {
 | `["glow", x, y, r, colour, strength?]` | a soft light: the colour at its heart, fading to nothing at `r`. `strength` is 0 to 1 |
 | `["grad", x, y, w, h, top, bottom, radius?]` | a box that fades from one colour at the top to another at the bottom: a sky, water, a panel |
 | `["image", name, x, y, w, h, opacity?, sx?, sy?, sw?, sh?]` | one of the game's own pictures (`images/<name>.png`, below), stretched to the box; with the last four, only that part of it (a sprite sheet) |
+| `["three", x, y, w, h, frame]` | a 3D scene in that box, made by `kit.three.view` ([3D by WebGL](#3d-by-webgl), below); two a frame at most |
 
 A colour is a hex colour (`#ffcf5a`, `#ffcf5a80`) or a theme colour by name: `bg`, `card`, `card2`, `line`, `fg`,
 `muted`, `a1`, `a2`, `ink`. Theme colours follow the player's light or dark mode; `ctx.mode` says which, for your own
@@ -179,7 +180,8 @@ countdowns (`timer(s, key, seconds)`, `tick(s, key)`, `secondsLeft(s, key)`), an
 (above), and five larger parts, each with its own section below: `physics` and `tiles` (platformers and top-down
 games), `pixel` (sprites written as text), `rules` (grid puzzles as rewrite rules), `story` (interactive fiction)
 and `d3` (3D). Smaller parts, in the table below: `music`, `tween`, `path`, `cells`, `think`, `cards`, `balls`
-and `ui`; 2.4 adds `days`, `words` and `part` (word lists, levels and daily puzzles, below). 2.5 adds `scene` and `bot`. `kit.version` is 2.5.
+and `ui`; 2.4 adds `days`, `words` and `part` (word lists, levels and daily puzzles, below). 2.5 adds `scene` and `bot`.
+2.6 adds `three`: 3D painted by WebGL, with models from Blender. `kit.version` is 2.6.
 
 | Part | For | What it gives |
 | --- | --- | --- |
@@ -421,6 +423,101 @@ return [["rect", 0, 0, 240, 320, "#141a2e"]].concat(faces);
 
 Start from the 3D template: `npm run new -- my-game --template 3d`. [Canyon Glide](../games/canyon-glide/) is a full
 example.
+
+## 3D by WebGL
+
+`ctx.kit.three` is real 3D: light worked out for every pixel, shadows, shine, pictures wrapped on shapes, fog, and
+scenes of thousands of triangles at full speed. It uses the words of Three.js (geometry, material, mesh, camera,
+light), but a game still only **describes** the scene as data. `kit.three.view(...)` returns one shape, `["three", x,
+y, w, h, frame]`, and the runtime paints it with WebGL. A game never gets a canvas, a WebGL context or a shader, so
+it stays a pure function: checked, replayable and safe in a chat like every other game.
+
+```js
+var T = ctx.kit.three;
+var FLOOR = T.plane(20, 20), BALL = T.sphere(0.5, 3);                 // geometries and materials: once, outside draw
+var GOLD = T.material({ colour: "#ffd84a", shine: 1 });
+
+function draw(s) {
+  var meshes = [T.mesh(FLOOR, "#39406b"), T.mesh(BALL, GOLD, { x: s.x, y: 0.5, z: s.z })];   // meshes: every draw
+  var cam = T.camera({ x: 0, y: 8, z: -10, look: [s.x, 0, s.z], fov: 50 });
+  return [
+    T.view(0, 0, 240, 320, cam, meshes, {
+      sky: ["#0d1230", "#3a2a5c"], fog: "#3a2a5c", fogStart: 16, fogEnd: 34,
+      sun: { from: [-0.5, 0.85, -0.35], shadow: true }, lamps: [T.lamp(s.x, 1.4, s.z, "#5fd4ff", 4, 0.6)],
+    }),
+    ["text", 8, 14, "Score " + s.score, "fg", 11, "left"],             // 2D shapes go under and over the view as usual
+  ];
+}
+```
+
+| Call | Gives |
+| --- | --- |
+| `box(w, h, d)`, `sphere(r, detail)`, `cylinder(r, h, { top, sides, open })`, `cone(r, h, sides)`, `plane(w, d, { cols, rows })`, `torus(r, tube, { around, sides })` | A geometry, centred on its own middle. The same sizes give the same geometry, so the painter keeps one copy |
+| `terrain(cols, rows, size, heights, { colour, facet })` | Land from a grid of heights (a function or a list), coloured by height |
+| `geometry(points, faces, { smooth, convex, colours, uvs })` | A geometry of your own: points, and faces that go clockwise seen from outside (or `convex: true`), with a colour for each face |
+| `obj(text, { mtl, colours, object, scale, centre, floor, smooth, or })` | A model from Blender or any 3D program ([below](#models-from-blender)) |
+| `facet(geometry)` | The same geometry with flat faces and hard edges: the low-poly look |
+| `material({ colour, shine, glow, map, repeat, alpha, twoSided, unlit })` | What a surface is like. `map` is one of the game's pictures by name, wrapped on the shape. A plain colour will do in its place |
+| `mesh(geometry, material, { x, y, z, yaw, pitch, roll, scale, up, spin, face })` | A geometry with a material, somewhere in the world. `scale` is a number or `[x, y, z]`. `up: [x, y, z]` stands it on a slope or a ball, and `face: [x, y, z]` turns its front that way |
+| `lamp(x, y, z, colour, reach, power)` | A light at a point: a lantern, a fire, a headlight. The four nearest the camera are lit |
+| `camera({ x, y, z, look, up, yaw, pitch, fov, near, far })` | A camera that looks at `look: [x, y, z]`, or is turned by `yaw` and `pitch`. `up` tells it which way is up: for going round a ball |
+| `view(x, y, w, h, camera, meshes, { sky, fog, fogStart, fogEnd, ambient, sun, lamps })` | The shape for the list `draw` returns. `sun` is `{ from: [x, y, z], colour, power, shadow }` or `false`; `shadow: { x, y, z, size }` says which piece of ground gets shadows (follow the player with it) |
+| `project(view, x, y, z)` | Where a point of the world is on the board, `[x, y, depth]`: for labels, markers and 2D glows over the scene |
+| `ray(view, x, y)`, `ground(view, x, y, height)` | A tap turned into the world: the camera's line through that spot, and where it meets the ground (`[x, z]`) |
+| `tint(colour, t)`, `mix(a, b, t)`, `max` | Hex colours lighter, darker and blended; the limits below |
+
+- **Axes** are those of `kit.d3`: x to the right, y up, z away from a camera with yaw 0. Sizes are your own units.
+- **Where there is no WebGL** (an old device, a host that turns it off, a lost context) the runtime paints the same
+  view as flat faces, far to near, lit by the same lights and faded by the same fog, without shadows, shine or
+  pictures. Faces are sorted, not tested pixel by pixel, so keep surfaces from cutting through each other (make land
+  and water one skin, as [Beacon Moon](../games/beacon-moon/) does) and the fallback looks right too. A game's first
+  frame is a picture made the same way, until the board is on the page and WebGL takes over.
+  `GamesRuntime.player(el, { webgl: false })` asks for the flat faces on purpose.
+- **Limits:** a frame holds at most two views, 500 meshes and 20,000 triangles; a geometry at most 65,535 points.
+  The checker counts them and reports the most triangles a frame used. A material's picture must be in `images/`.
+- **Speed:** geometries and materials are made once, outside `draw`; the painter keeps a geometry on the graphics
+  card for as long as the game uses it. Meshes are small and made anew in every `draw`.
+- **This is not the Three.js library**, which would add more than 600 KB to every card and hand a game the page. It is
+  the part of it a small game needs, with the names you know. There are no custom shaders and no skeletons.
+
+Start from the template: `npm run new -- my-game --template three`. [Beacon Moon](../games/beacon-moon/) is a full
+example: a moon you walk round, a sun with shadows, lamps, textures, taps turned into places, and Blender models.
+
+### Models from Blender
+
+A model made in Blender (or any 3D program) comes in as a Wavefront **.obj** file, the format every one of them can
+save. In Blender: File > Export > Wavefront (.obj), with the export's own settings (forward -Z, up Y); tick *Colors*
+to keep colours painted on the points. Put `<name>.obj`, and the `<name>.mtl` Blender saves beside it, in
+`artwork/<id>/`, then:
+
+```
+npm run models -- <id>
+```
+
+packs every model into the game's `data.txt` as the parts `[<name>]` and `[<name>-mtl]`, with what a game cannot use
+left out and the numbers rounded. The game reads them once:
+
+```js
+var SHIP = T.obj(kit.part(ctx.data, "ship"), { mtl: kit.part(ctx.data, "ship-mtl"), floor: true, or: T.cone(0.5, 1.5) });
+meshes.push(T.mesh(SHIP, T.material({ colour: "#ffffff", shine: 0.6 }), { x: 2, z: 5, yaw: s.t * 0.01 }));
+```
+
+- What Blender shows in its front view is what a camera with yaw 0 sees: up stays up, nothing is mirrored.
+- **Colours** come from the model: each Blender material's base colour (from the `.mtl`), or colours painted on the
+  points. Name your own with `colours: { "material name": "#rrggbb" }`. The mesh's material then gives the shine and
+  the glow, and its colour tints the model (`#ffffff` leaves it as it is).
+- **Edges** are smooth or hard as the file says (Blender's *Shade Smooth*, *Shade Flat* and *Shade Auto Smooth*);
+  `smooth: true` or `false` overrides it. `scale`, `centre: true` and `floor: true` size and place it; `object:
+  "Name"` takes one object out of a file that holds several.
+- **`or`** is the geometry to use when the text holds no model. A game must still start on a host that has no data
+  for it (the checker plays it that way too), and a geometry with nothing in it is refused.
+- **Budget:** a model counts toward the 20,000 triangles of a frame and the 256,000 characters of `data.txt`
+  (roughly 5,000 triangles of models in all). Blender's Decimate modifier makes a heavy model lighter.
+- **Not yet:** skeletons and Blender's animations, pictures named inside a `.mtl` (wrap a picture with the mesh's
+  `map` instead; the model's own picture places are kept), and glTF files. Move, turn and scale meshes in `draw`.
+
+The lander and the pines of [Beacon Moon](../games/beacon-moon/) were made in Blender by
+[a script](../artwork/beacon-moon/models.py); the tests read those files as Blender wrote them.
 
 ## A bot: the game plays itself
 

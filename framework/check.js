@@ -190,7 +190,7 @@ var nextDay = function () { return { day: DAYS[dayAt++ % DAYS.length] }; };
 function rngOf(seed) { var a = seed >>> 0; return function () { a = (a + 0x6d2b79f5) >>> 0; var t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 var rng = rngOf(7), keys = rngOf(11);
 var out = [];
-var KINDS = { rect: 6, circle: 5, poly: 8, line: 6, text: 6, glow: 5, grad: 7, image: 6 };
+var KINDS = { rect: 6, circle: 5, poly: 8, line: 6, text: 6, glow: 5, grad: 7, image: 6, three: 6 };
 var report = { games: 1, overs: 0, best: 0, shapes: 0, saves: 0 };
 var lastSave;
 // state.save is what the game asks the page to keep: small plain data that start(rand, saved) gets back.
@@ -230,11 +230,20 @@ var look = function (list, at) {
   if (!Array.isArray(list)) return "draw(state) must return a list of shapes (step " + at + ").";
   if (list.length > ${LIMITS.shapes}) return "draw(state) returned " + list.length + " shapes; at most ${LIMITS.shapes} (step " + at + ").";
   report.shapes = Math.max(report.shapes, list.length);
+  var views = 0;
   for (var i = 0; i < list.length; i++) {
     var c = list[i];
-    if (!Array.isArray(c) || !KINDS[c[0]]) return "draw(state): shape " + i + " is not one of rect, circle, poly, line, text, glow, grad, image (step " + at + ").";
+    if (!Array.isArray(c) || !KINDS[c[0]]) return "draw(state): shape " + i + " is not one of rect, circle, poly, line, text, glow, grad, image, three (step " + at + ").";
     if (c.length < KINDS[c[0]]) return "draw(state): a " + c[0] + " needs at least " + KINDS[c[0]] + " values (step " + at + ").";
     if (c[0] === "image" && pictures.indexOf(c[1]) < 0) return "draw(state): there is no picture called " + JSON.stringify(String(c[1]).slice(0, 40)) + " in images/ (step " + at + ").";
+    // A 3D view (kit.three): its numbers, meshes and pictures are looked at, and how much it holds is counted.
+    if (c[0] === "three") {
+      if (++views > GamesKit.three.max.views) return "draw(state) returned " + views + " three views; at most " + GamesKit.three.max.views + " (step " + at + ").";
+      var wrong = GamesKit.three.problem(c, pictures);
+      if (wrong) return "draw(state): " + wrong + " (step " + at + ").";
+      var seen = GamesKit.three.read(c);
+      report.triangles = Math.max(report.triangles || 0, seen ? seen.tris : 0);
+    }
   }
   return "";
 };

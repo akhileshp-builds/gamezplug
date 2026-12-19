@@ -13,6 +13,7 @@
     "dev": "node scripts/serve.js",
     "catalog": "node scripts/catalog.js",
     "test": "node --test test/*.test.js",
-    "art": "node scripts/render-art.js"
+    "art": "node scripts/render-art.js",
+    "models": "node scripts/pack-models.js"
   }
 }

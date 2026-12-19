@@ -355,8 +355,8 @@ test("sounds are numbered, capped, known to the runtime and nothing else", async
   vm.runInContext(fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8"), box);
   const { GamesKit: kit, GamesRuntime: rt } = box;
   assert.deepEqual([...kit.sounds].sort(), [...rt.sounds].sort());
-  assert.equal(kit.version, 2.5);
-  assert.equal(rt.version, 2.5);
+  assert.equal(kit.version, 2.6);
+  assert.equal(rt.version, 2.6);
   const s = {};
   kit.sfx(s, "no-such-sound");
   assert.equal(s.effects, undefined);
@@ -1160,4 +1160,273 @@ test("music: drums and a wave for one voice", async () => {
   const fs = await import("node:fs");
   const rt = fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8");
   assert.match(rt, /hz === -1 \|\| hz === -2 \|\| hz === -3/);
+});
+
+// ---- 3D by WebGL and models from Blender (kit 2.6) ----
+
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// How many of a geometry's triangles do not face the way its own normals point (0 for a well made one).
+const wrongWay = (g) => {
+  let bad = 0;
+  for (let t = 0; t < g.i.length; t += 3) {
+    const [a, b, c] = [g.i[t], g.i[t + 1], g.i[t + 2]].map((k) => [g.p[k * 3], g.p[k * 3 + 1], g.p[k * 3 + 2]]);
+    const n = cross3([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+    for (const k of [g.i[t], g.i[t + 1], g.i[t + 2]]) if (n[0] * g.n[k * 3] + n[1] * g.n[k * 3 + 1] + n[2] * g.n[k * 3 + 2] <= 0) bad++;
+  }
+  return bad;
+};
+const threeGame = (draw, extra = "") => ok(`var T = ctx.kit.three; ${extra} return { width: 120, height: 160, start: function () { return { score: 0, over: false }; }, step: function (s) { return s; }, draw: function (s) { ${draw} } };`);
+
+test("kit.three: every geometry faces out, is made once and fits a frame", async () => {
+  const T = (await kitOf()).three;
+  const all = { box: T.box(1, 2, 3), sphere: T.sphere(1, 2), cylinder: T.cylinder(0.5, 2, { sides: 9 }), cone: T.cone(0.5, 1, 7), plane: T.plane(4, 6, { cols: 2, rows: 3 }), torus: T.torus(1, 0.3), terrain: T.terrain(4, 3, 1, (c, r) => Math.sin(c + r)), own: T.geometry([[0, 1, 0], [1, 0, 1], [1, 0, -1], [-1, 0, -1], [-1, 0, 1]], [[0, 2, 1], [0, 1, 4], [0, 4, 3], [0, 3, 2], [1, 2, 3, 4]], { convex: true }), facets: T.facet(T.sphere(1, 1)) };
+  for (const [name, g] of Object.entries(all)) {
+    assert.equal(g.kind, "geometry", name);
+    assert.ok(g.i.length >= 6 && g.i.length % 3 === 0 && g.p.length === g.n.length && g.uv.length / 2 === g.p.length / 3, name);
+    assert.equal(wrongWay(g), 0, name + " has a triangle that faces in");
+    assert.equal(T.problem(T.view(0, 0, 9, 9, T.camera(), [T.mesh(g, "#ffffff")]), []), "", name);
+  }
+  assert.equal(all.box.p.length / 3, 24);
+  assert.equal(all.box.i.length / 3, 12);
+  assert.equal(T.box(1, 2, 3), all.box, "the same size is the same geometry: the painter keeps one buffer for it");
+  assert.notEqual(T.box(1, 2, 4), all.box);
+  assert.equal(T.sphere(1, 99).i.length / 3 <= 3000, true, "detail is capped");
+  assert.deepEqual(JSON.parse(JSON.stringify(T.max)), { triangles: 20000, meshes: 500, points: 65535, lamps: 4, views: 2, flat: 5000 });
+  // A material is plain data: a colour, how shiny, a glow, one of the game's pictures by name.
+  const m = T.material({ colour: "#ff8800", shine: 7, glow: "#110000", map: "bricks", repeat: [2, 3], alpha: 0.5 });
+  assert.equal(m.kind, "material");
+  assert.equal(m.map, "bricks");
+  assert.ok(m.shine <= 1 && m.alpha === 0.5);
+  assert.deepEqual(JSON.parse(JSON.stringify(T.material(m))), JSON.parse(JSON.stringify(m)), "a material given again stays as it was");
+  assert.equal(T.material("#336699").kind, "material");
+});
+
+test("kit.three: a view reads the same every time; project, ray and ground agree, also with a camera that stands on a ball", async () => {
+  const T = (await kitOf()).three;
+  const scene = () => T.view(10, 20, 240, 320, T.camera({ x: 1, y: 6, z: -9, look: [1, 0, 2], fov: 50 }), [T.mesh(T.box(1, 1, 1), "#ff0000", { x: 1, y: 0.5, z: 2 }), T.mesh(T.sphere(0.5, 2), T.material({ colour: "#00ff00", shine: 1 }), { x: -2, y: 0.5, z: 4, yaw: 1, scale: [1, 2, 1] })], { sky: ["#000011", "#223344"], fog: "#223344", fogStart: 10, fogEnd: 40, sun: { from: [-0.4, 0.8, -0.4], shadow: true }, lamps: [1, 2, 3, 4, 5, 6].map((k) => T.lamp(k, 2, 0, "#ffffff", 5, 1)) });
+  const v = scene();
+  assert.equal(v[0], "three");
+  assert.equal(v.length, 6);
+  assert.equal(T.problem(v, []), "");
+  assert.equal(JSON.stringify(scene()), JSON.stringify(v), "the same scene is the same data");
+  const r = T.read(v);
+  assert.equal(r.tris, 12 + T.sphere(0.5, 2).i.length / 3);
+  assert.equal(r.meshes.length, 2);
+  assert.ok(r.meshes.every((m) => m.mat.length === 16 && m.nm.length === 9 && m.mat.every(Number.isFinite)));
+  assert.equal(r.view.length, 16);
+  assert.equal(r.proj.length, 16);
+  assert.equal(r.lamps.length, 4, "the four lamps nearest the camera are kept");
+  // What the camera looks at is in the middle of the view; a tap there finds the same spot on the ground.
+  const mid = T.project(v, 1, 0, 2);
+  assert.ok(Math.abs(mid[0] - 130) < 1e-6 && Math.abs(mid[1] - 180) < 1e-6 && mid[2] > 0);
+  const spot = T.ground(v, mid[0], mid[1], 0);
+  assert.ok(Math.abs(spot[0] - 1) < 1e-6 && Math.abs(spot[1] - 2) < 1e-6);
+  const far = T.project(v, -3, 0, 7);
+  const back = T.ground(v, far[0], far[1], 0);
+  assert.ok(Math.abs(back[0] + 3) < 1e-6 && Math.abs(back[1] - 7) < 1e-6);
+  assert.equal(T.project(v, 1, 20, -30), null, "behind the camera");
+  assert.equal(T.ground(T.view(0, 0, 240, 320, T.camera({ y: 2, z: -9, look: [0, 4, 0] }), []), 120, 40, 0), null, "the sky is not the ground");
+  const ray = T.ray(v, mid[0], mid[1]);
+  assert.ok(Math.abs(Math.hypot(ray[3], ray[4], ray[5]) - 1) < 1e-9 && ray[4] < 0);
+  // Standing anywhere on a ball: with `up`, what is ahead is always above the middle of the view.
+  for (const p of [[0, 1, 0], [1, 0, 0], [0, 0, -1], [0, -1, 0], [0.6, -0.64, 0.48]]) {
+    const ahead = cross3(p, Math.abs(p[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]);
+    const cam = T.camera({ x: p[0] * 9, y: p[1] * 9, z: p[2] * 9, look: [p[0] * 5, p[1] * 5, p[2] * 5], up: ahead, fov: 50 });
+    const view = T.view(0, 0, 240, 320, cam, []);
+    const here = T.project(view, p[0] * 5, p[1] * 5, p[2] * 5);
+    const there = T.project(view, p[0] * 5 + ahead[0], p[1] * 5 + ahead[1], p[2] * 5 + ahead[2]);
+    assert.ok(Math.abs(here[0] - 120) < 1e-6 && Math.abs(here[1] - 160) < 1e-6, String(p));
+    assert.ok(Math.abs(there[0] - 120) < 1e-6 && there[1] < 150, String(p));
+  }
+});
+
+test("a three view is checked: its numbers, its meshes, its pictures and how much it holds", async () => {
+  const T = (await kitOf()).three;
+  const cam = T.camera({ x: 0, y: 3, z: -8, look: [0, 0, 0] });
+  const box = T.mesh(T.box(1, 1, 1), "#ff0000");
+  assert.match(T.problem(["three", 0, 0, 0, 10, T.view(0, 0, 1, 1, cam, [])[5]], []), /above 0/);
+  assert.match(T.problem(["three", 0, 0, "9", 10, {}], []), /as numbers/);
+  assert.match(T.problem(["three", 0, 0, 10, 10, { meshes: [] }], []), /must come from kit\.three\.view/);
+  assert.match(T.problem(["three", 0, 0, 10, 10, { kind: "frame", cam: cam, meshes: [{ g: 1 }] }], []), /was not made by kit\.three\.mesh/);
+  assert.match(T.problem(T.view(0, 0, 10, 10, cam, [T.mesh(T.box(1, 1, 1), T.material({ map: "bricks" }))]), ["stone"]), /asks for a picture called "bricks"/);
+  assert.equal(T.problem(T.view(0, 0, 10, 10, cam, [T.mesh(T.box(1, 1, 1), T.material({ map: "bricks" }))]), ["bricks"]), "");
+  assert.match(T.problem(T.view(0, 0, 10, 10, cam, [T.mesh({ kind: "geometry", p: [0, 0, 0], n: [0, 1, 0], uv: [0, 0], i: [0, 0, 7], c: null, r: 1 }, "#ffffff")]), []), /mesh 0: /);
+  assert.match(T.problem(T.view(0, 0, 10, 10, cam, [T.mesh(T.obj("nothing here"), "#ffffff")]), []), /it has no points/);
+  const many = [];
+  for (let k = 0; k < 501; k++) many.push(box);
+  assert.match(T.problem(["three", 0, 0, 10, 10, { kind: "frame", cam: cam, meshes: many }], []), /501 meshes; at most 500/);
+  const heavy = [];
+  const ball = T.sphere(1, 5);
+  for (let k = 0; k < 8; k++) heavy.push(T.mesh(ball, "#ffffff"));
+  assert.match(T.problem(["three", 0, 0, 10, 10, { kind: "frame", cam: cam, meshes: heavy }], []), /triangles; at most 20000/);
+  // The checker plays a 3D game like any other, counts its triangles, and refuses a third view or a bad one.
+  const good = playProblems(threeGame(`return [T.view(0, 0, 120, 160, T.camera({ y: 3, z: -8, look: [0, 0, 0] }), [T.mesh(BOX, "#ff0000")], { sky: ["#000011", "#223344"] }), ["text", 60, 12, "3D", "fg", 10]];`, `var BOX = T.box(1, 1, 1);`), kitJs);
+  assert.deepEqual(good.problems, []);
+  assert.equal(good.report.triangles, 12);
+  const v = `T.view(0, 0, 60, 80, T.camera(), [])`;
+  assert.match(playProblems(threeGame(`return [${v}, ${v}, ${v}];`), kitJs).problems[0], /3 three views; at most 2/);
+  assert.match(playProblems(threeGame(`return [["three", 0, 0, 10, 10, { kind: "frame" }]];`), kitJs).problems[0], /must come from kit\.three\.view/);
+  assert.match(playProblems(threeGame(`return [T.view(0, 0, 60, 80, T.camera(), [T.mesh(T.box(1, 1, 1), T.material({ map: "wall" }))])];`), kitJs).problems[0], /asks for a picture called "wall"/);
+});
+
+test("without WebGL a three view becomes flat faces, far to near, and the runtime paints them", async () => {
+  const fs = await import("node:fs");
+  const box = vm.createContext({});
+  vm.runInContext(kitJs, box);
+  const rtJs = fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8");
+  vm.runInContext(rtJs, box);
+  const T = box.GamesKit.three;
+  const cam = T.camera({ x: 0, y: 3, z: -8, look: [0, 0, 0] });
+  const v = T.view(0, 0, 240, 320, cam, [T.mesh(T.box(1, 1, 1), "#0000ff", { z: 6 }), T.mesh(T.box(1, 1, 1), "#ff0000")], { sky: ["#000011", "#223344"], sun: false, ambient: 1 });
+  const flat = T.shapes(v);
+  assert.deepEqual([...flat[0]], ["grad", 0, 0, 240, 320, "#000011", "#223344"]);
+  const faces = flat.slice(1);
+  assert.ok(faces.length >= 4 && faces.every((s) => s[0] === "poly" && /^#[0-9a-f]{6}$/.test(s[1]) && s.slice(2).every(Number.isFinite)));
+  assert.match(faces[0][1], /^#0000/, "the far box is painted first");
+  assert.match(faces.at(-1)[1], /^#[0-9a-f]{2}0000$/, "the near box is painted last");
+  assert.equal(JSON.stringify(T.shapes(v)), JSON.stringify(flat));
+  assert.ok(T.shapes(T.view(0, 0, 240, 320, cam, [T.mesh(T.sphere(1, 5), "#ffffff")]), { max: 40 }).length <= 41, "max keeps a slow device playable");
+  assert.equal(T.shapes(T.view(0, 0, 240, 320, cam, [T.mesh(T.box(1, 1, 1), "#ff0000", { z: -30 })])).length, 0, "nothing behind the camera");
+  // Fog fades a far face into the fog's colour.
+  const fog = T.shapes(T.view(0, 0, 240, 320, cam, [T.mesh(T.box(1, 1, 1), "#ff0000", { z: 80 })], { fog: "#102030", fogStart: 5, fogEnd: 40, far: 200 }));
+  assert.ok(fog.length > 0 && fog.every((s) => s[1] === "#102030"));
+  // The runtime's picture of a frame (the still first frame, a preview) holds the view as its own little SVG.
+  const out = box.GamesRuntime.svg([["rect", 0, 0, 240, 320, "bg"], v, ["text", 120, 20, "over it", "fg", 12]]);
+  assert.match(out, /<svg x="0" y="0" width="240" height="320" viewBox="0 0 240 320"/);
+  assert.ok((out.match(/<polygon/g) || []).length >= 4);
+  assert.ok(out.indexOf("<polygon") < out.indexOf("over it"), "what a game draws after the view lies over it");
+  // The painter: WebGL when the device has it, never asked for by a game, and flat faces when it is missing or lost.
+  assert.match(rtJs, /getContext\("webgl"/);
+  assert.match(rtJs, /o\.webgl === false \? false : null/);
+  assert.match(rtJs, /webglcontextlost/);
+  assert.match(rtJs, /kit\.three\.shapes\(c, \{\s+max: flatMax,/);
+  assert.ok(!/eval\(|new Function/.test(rtJs));
+});
+
+const CUBE = `# Blender 4.1.0
+mtllib cube.mtl
+o Cube
+v 1 1 -1
+v 1 -1 -1
+v 1 1 1
+v 1 -1 1
+v -1 1 -1
+v -1 -1 -1
+v -1 1 1
+v -1 -1 1
+vn 0 1 0
+vn 0 0 1
+vn -1 0 0
+vn 0 -1 0
+vn 1 0 0
+vn 0 0 -1
+vt 0.625 0.5
+vt 0.875 0.5
+vt 0.875 0.75
+vt 0.625 0.75
+s 0
+usemtl Paint
+f 1/1/1 5/2/1 7/3/1 3/4/1
+f 4/1/2 3/2/2 7/3/2 8/4/2
+f 8/1/3 7/2/3 5/3/3 6/4/3
+f 6/1/4 2/2/4 4/3/4 8/4/4
+f 2/1/5 1/2/5 3/3/5 4/4/5
+f 6/1/6 5/2/6 1/3/6 2/4/6
+o Roof
+v 0 3 0
+usemtl Tiles
+f 1 5 9
+f 5 7 9
+f -1 -3 -7
+f 3//1 1//1 9//1
+`;
+
+test("models from Blender: an .obj file becomes a geometry that faces out, with its colours", async () => {
+  const kit = await kitOf();
+  const T = kit.three;
+  const whole = T.obj(CUBE);
+  assert.equal(whole.i.length / 3, 16, "six squares and four triangles");
+  assert.equal(wrongWay(whole), 0, "Blender's faces turn the other way round, and so does its z");
+  assert.equal(T.problem(T.view(0, 0, 9, 9, T.camera(), [T.mesh(whole, "#ffffff")]), []), "");
+  const cube = T.obj(CUBE, { object: "Cube" });
+  assert.equal(cube.p.length / 3, 24, "a corner is shared only where its normal and picture place are the same");
+  assert.equal(cube.i.length / 3, 12);
+  assert.equal(cube.c, null);
+  assert.equal(T.obj(CUBE, { object: "Roof" }).i.length / 3, 4);
+  // The file's front (its +z, Blender's front view) is the kit's front (-z); its top stays up.
+  const top = [];
+  for (let k = 0; k < cube.p.length; k += 3) if (cube.n[k + 1] > 0.9) top.push(cube.p[k + 1]);
+  assert.deepEqual(top, [1, 1, 1, 1]);
+  const obj8 = T.obj("v 0 0 2\nv 1 0 2\nv 0 1 2\nf 1 2 3\n");
+  assert.deepEqual([...obj8.p].filter((_, k) => k % 3 === 2), [-2, -2, -2]);
+  assert.deepEqual([...obj8.n].slice(0, 3).map((x) => Math.round(x)), [0, 0, -1], "a face seen from the front looks at the camera");
+  // Rounded off, or flat, whatever the file says.
+  assert.equal(T.obj(CUBE, { object: "Cube", smooth: true }).p.length / 3, 20);
+  assert.equal(T.obj(CUBE, { object: "Cube", smooth: false }).p.length / 3, 36);
+  assert.equal(wrongWay(T.obj(CUBE, { smooth: true })), 0);
+  // Colours: a material's colour from the .mtl (Blender writes it as light: #e8553f is 0.807 0.091 0.050), or given.
+  const mtl = "newmtl Paint\nKd 0.806952 0.090842 0.049707\nnewmtl Tiles\nKd 0 0 0\n";
+  const painted = T.obj(CUBE, { mtl });
+  assert.deepEqual([...painted.c].slice(0, 3).map((x) => Math.round(x * 255)), [0xe8, 0x55, 0x3f]);
+  assert.deepEqual([...painted.c].slice(-3), [0, 0, 0]);
+  const told = T.obj(CUBE, { mtl, colours: { Tiles: "#336699" } });
+  assert.deepEqual([...told.c].slice(-3).map((x) => Math.round(x * 255)), [0x33, 0x66, 0x99]);
+  // Colours painted on the points come as three more numbers on each `v` line.
+  const dots = T.obj("v 0 0 0 1 0 0\nv 1 0 0 0 1 0\nv 0 1 0 0 0 1\nf 1 2 3\n");
+  assert.deepEqual([...dots.c], [1, 0, 0, 0, 0, 1, 0, 1, 0]);
+  // Size and place.
+  const set = T.obj(CUBE, { object: "Cube", scale: 0.5, floor: true, centre: true });
+  const ys = [...set.p].filter((_, k) => k % 3 === 1);
+  assert.equal(Math.min(...ys), 0);
+  assert.equal(Math.max(...ys), 1);
+  assert.equal(Math.max(...[...set.p].filter((_, k) => k % 3 === 0)), 0.5);
+  // Text that is no model gives a geometry with nothing in it, or the stand-in a game names.
+  assert.equal(T.obj("").i.length, 0);
+  assert.equal(T.obj("f 1 2 3\nv x y z\nf 9/9/9 8 7\nhello").i.length, 0);
+  const spare = T.box(1, 1, 1);
+  assert.equal(T.obj("", { or: spare }), spare);
+  assert.notEqual(T.obj(CUBE, { or: spare }), spare);
+  assert.ok(T.obj("v 0 0 0\nv 1 0 0\nv 0 1 0\n" + "f 1 2 3\n".repeat(30000)).i.length / 3 <= T.max.triangles);
+});
+
+test("Beacon Moon's models are real Blender exports, packed into its data.txt as they are in artwork/", async () => {
+  const kit = await kitOf();
+  const T = kit.three;
+  const art = (name) => readFileSync(resolve(root, "artwork/beacon-moon", name), "utf8");
+  const data = readFileSync(resolve(root, "games/beacon-moon/data.txt"), "utf8");
+  assert.match(art("lander.obj"), /^# Blender \d/);
+  assert.deepEqual(checks.dataProblems(data), []);
+  const lander = T.obj(art("lander.obj"), { mtl: art("lander.mtl") });
+  const pine = T.obj(art("pine.obj"));
+  for (const [name, g, tris] of [["lander", lander, 1044], ["pine", pine, 56]]) {
+    assert.equal(g.i.length / 3, tris, name);
+    assert.equal(wrongWay(g), 0, name);
+    assert.ok(g.c && g.c.length === g.p.length, name + " brings its colours");
+    const packed = T.obj(kit.part(data, name), { mtl: kit.part(data, name + "-mtl") });
+    assert.equal(packed.i.length, g.i.length, name + ": run `npm run models -- beacon-moon` after changing a model");
+    assert.equal(packed.p.length, g.p.length, name);
+    assert.ok([...packed.p].every((x, k) => Math.abs(x - g.p[k]) < 1e-3), name);
+  }
+  // It stands on the ground, and its window (Blender's front) looks at the camera.
+  const ys = [...lander.p].filter((_, k) => k % 3 === 1);
+  assert.ok(Math.abs(Math.min(...ys)) < 1e-6 && Math.max(...ys) > 2.1);
+  assert.ok(Math.min(...[...lander.p].filter((_, k) => k % 3 === 2 && Math.abs(lander.p[k - 1] - 1.02) < 0.25 && Math.abs(lander.p[k - 2]) < 0.2)) < -0.59);
+  // The game is played with its models and, as on a host that has no data for it, without them.
+  const code = readFileSync(resolve(root, "games/beacon-moon/game.js"), "utf8");
+  const images = ["lumi", "stripes"];
+  const withData = playProblems(code, kitJs, 600, { data, images });
+  assert.deepEqual(withData.problems, []);
+  assert.ok(withData.report.triangles > 2500, "the moon, the lander and the trees");
+  assert.deepEqual(playProblems(code, kitJs, 600, { data: "", images }).problems, []);
+});
+
+test("the three template makes a game that passes, and its bot finishes it", async () => {
+  const { botProblems } = await import("../framework/check.js");
+  const code = readFileSync(resolve(root, "templates/three/game.js"), "utf8");
+  assert.deepEqual(codeProblems(code), []);
+  const played = playProblems(code, kitJs);
+  assert.deepEqual(played.problems, []);
+  assert.ok(played.report.triangles > 100);
+  assert.deepEqual(botProblems(code, kitJs).problems, []);
+  assert.deepEqual(svgProblems(readFileSync(resolve(root, "templates/three/cover.svg"), "utf8")), []);
 });
