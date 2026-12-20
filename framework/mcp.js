@@ -210,6 +210,8 @@ export function createServer(bundle, opts = {}) {
               uri: uri.sky, mimeType: SKYBRIDGE, text: html,
               _meta: {
                 "openai/widgetPrefersBorder": true,
+                // The card opens in the chat, and on a phone asks for full screen (card-ui.js phoneFull).
+                "openai/ui": { availableDisplayModes: ["inline", "fullscreen"] },
                 "openai/widgetCSP": { connect_domains: [], resource_domains: reportTo },
                 "openai/widgetDescription": "A games card: the directory, a game's page or the game itself with its score, pause and restart. It already shows what the tool returned: add one short line at most.",
                 ui: { prefersBorder: true, csp },

@@ -680,7 +680,8 @@ test("the runtime hands a save to start and reports a new one; the card keeps it
   assert.match(rt, /js\.length > SAVE_MAX/);
   assert.match(rt, /!numbersOnly\(JSON\.parse\(js\), 0\)\) return;/);
   const card = fs.readFileSync(resolve(root, "framework/card-ui.js"), "utf8");
-  assert.match(card, /setWidgetState\(\{ best: state\.best, saves: state\.saves \}\)/);
+  assert.match(card, /var k = \{ best: state\.best, saves: state\.saves \};/);
+  assert.match(card, /setWidgetState\(kept\(\)\)/);
   assert.match(card, /saved: loadSave\(g\.id\)/);
 });
 
@@ -1722,4 +1723,16 @@ test("the card reports its own errors only where the server gave it an address, 
   const none = cardIn({ crash: null });
   none.listeners.error({ error: new Error("nobody hears") });
   assert.equal(none.urls.length, 0);
+});
+
+test("phone: in ChatGPT the card asks once for full screen, and never again once it was open or closed", async () => {
+  const card = readFileSync(resolve(root, "framework/card-ui.js"), "utf8");
+  assert.match(card, /if \(!h \|\| !h\.requestDisplayMode \|\| D\.host === "web" \|\| !onPhone\(\)\) return;/);
+  assert.match(card, /state\.phone === "open" \|\| state\.phone === "left" \|\| \(state\.phone === "asked" && !tapped\)/);
+  assert.match(card, /ws\.phone === "asked" \? "asked" : "left"/);
+  const s = createServer(bundle(root), { kind: "directory" });
+  const res = (await s.handle({ jsonrpc: "2.0", id: 1, method: "resources/list" })).body.result.resources;
+  const sky = res.find((r) => r.mimeType === "text/html+skybridge");
+  const read = (await s.handle({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri: sky.uri } })).body.result.contents[0];
+  assert.deepEqual(read._meta["openai/ui"], { availableDisplayModes: ["inline", "fullscreen"] });
 });

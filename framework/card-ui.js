@@ -155,14 +155,22 @@
       var ws = window.openai && window.openai.widgetState;
       if (ws && ws.best) state.best = ws.best;
       if (ws && ws.saves && typeof ws.saves === "object") state.saves = ws.saves;
+      // A card that had already opened in full screen, or was closed, is never asked again (below).
+      if (ws && ws.phone) state.phone = ws.phone === "asked" ? "asked" : "left";
     } catch (e) {
       /* none kept */
     }
   }
+  // What the card keeps in the host's widget state: the best scores, the games' saves and the full screen on a phone.
+  function kept() {
+    var k = { best: state.best, saves: state.saves };
+    if (state.phone) k.phone = state.phone;
+    return k;
+  }
   function saveBest(id, score) {
     state.best[id] = score;
     try {
-      if (window.openai && window.openai.setWidgetState) quiet(window.openai.setWidgetState({ best: state.best, saves: state.saves }));
+      if (window.openai && window.openai.setWidgetState) quiet(window.openai.setWidgetState(kept()));
     } catch (e) {
       /* not kept */
     }
@@ -182,7 +190,7 @@
   function saveSave(id, data) {
     state.saves[id] = data;
     try {
-      if (window.openai && window.openai.setWidgetState) return quiet(window.openai.setWidgetState({ best: state.best, saves: state.saves }));
+      if (window.openai && window.openai.setWidgetState) return quiet(window.openai.setWidgetState(kept()));
       window.localStorage.setItem(SAVE_KEY + id, JSON.stringify(data));
     } catch (e) {
       /* not kept */
@@ -523,6 +531,52 @@
     }, 120);
   });
 
+  // ---- Full screen on a phone ----
+  // On a phone in ChatGPT the card asks to open in full screen, where a game has the whole screen and ChatGPT keeps its
+  // own message box over the card. Asked once, when the card is first drawn; where ChatGPT does not open it by itself,
+  // the player's first tap asks again. state.phone is kept with the card, so a card in a chat that is opened again
+  // stays where it is: "asked", "open", or "left" (the player closed it, and is never asked again). ChatGPT decides;
+  // a refusal changes nothing. ChatGPT alone: Claude and the website keep the card as it is.
+  function onPhone() {
+    var d = window.openai && window.openai.userAgent && window.openai.userAgent.device;
+    var t = d && d.type;
+    return t && t !== "unknown" ? t === "mobile" : window.innerWidth < 640;
+  }
+  function keep() {
+    try {
+      if (window.openai && window.openai.setWidgetState) quiet(window.openai.setWidgetState(kept()));
+    } catch (e) {
+      /* not kept */
+    }
+  }
+  function phoneMode(mode) {
+    if (!window.openai || !onPhone()) return;
+    var next = mode === "fullscreen" ? "open" : state.phone === "open" ? "left" : state.phone;
+    if (next !== state.phone) {
+      state.phone = next;
+      keep();
+    }
+  }
+  function phoneFull(tapped) {
+    var h = window.openai;
+    if (!h || !h.requestDisplayMode || D.host === "web" || !onPhone()) return;
+    if (h.displayMode === "fullscreen") return phoneMode("fullscreen");
+    if (state.phone === "open" || state.phone === "left" || (state.phone === "asked" && !tapped)) return;
+    state.phone = "asked";
+    keep();
+    try {
+      var p = h.requestDisplayMode({ mode: "fullscreen" });
+      if (p && p.then) p.then(function (x) { if (x && x.mode === "fullscreen") phoneMode("fullscreen"); }, function () {});
+    } catch (e) {
+      /* the host decides */
+    }
+  }
+  // The first tap, before its own action runs. A link keeps its own behaviour, and a search box keeps its focus.
+  document.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest && e.target.closest("button,[data-play],[data-open]");
+    if (b && !b.hasAttribute("data-href")) phoneFull(true);
+  }, { capture: true, passive: true });
+
   // ---- Start ----
   if (D.start) receive(D.start);
   if (window.openai) {
@@ -530,6 +584,7 @@
     receive(window.openai.toolOutput);
     window.addEventListener("openai:set_globals", function (e) {
       var gl = (e && e.detail && e.detail.globals) || {};
+      if (gl.displayMode) phoneMode(gl.displayMode);
       if (gl.toolOutput) receive(gl.toolOutput);
       else if ("theme" in gl && state.view !== "play") render();
     }, { passive: true });
@@ -559,6 +614,7 @@
     else post({ id: m.id, error: { code: -32601, message: "Method not found" } });
   });
   render();
+  phoneFull();
   if (!window.openai && D.host !== "web" && window.parent !== window) {
     request("ui/initialize", { appInfo: { name: D.site.name + " card", version: "1.0.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" }).then(function (init) {
       mcp = mcpHost(init);
