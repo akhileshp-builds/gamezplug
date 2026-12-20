@@ -8,7 +8,8 @@
 // Adapted from the BizPlug activities runtime (github.com/msg2ai/bizplug-plugins, activities/runtime.js, MIT), so a
 // BizPlug game runs here unchanged.
 //
-//   GamesRuntime.instance(factory, mode)   the game's object, checked, or null
+//   GamesRuntime.instance(factory, mode, data, brand)   the game's object, checked, or null
+//   GamesRuntime.brand(data)               whose game it is, as plain data a game may read (or null)
 //   GamesRuntime.svg(shapes)               what draw returned, as SVG markup (pure: also runs in Node)
 //   GamesRuntime.player(el, options)       a playable game in an element; returns { destroy, restart }
 //                                         options.root: an element around the parts, when a layout moves them
@@ -51,11 +52,48 @@
     };
   }
 
+  // ---- Whose game it is: the brand a host hands a game as plain data (framework/README.md, "Whose game it is"). The game
+  // only reads it; the pictures it names are data: addresses the host hands over with it (player options: images).
+  var BRAND_MAX = 4000;
+  var BRAND_COLOURS = ["a1", "a2", "ink", "bg", "fg"];
+  function brandText(v, n) {
+    return typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, n) : "";
+  }
+  function brandPicture(v) {
+    return typeof v === "string" && /^[a-z0-9-]{1,32}$/.test(v) ? v : null;
+  }
+  /**
+   * A copy of what a host said about whose game this is, holding only what a game may read: name (60 characters),
+   * tagline (60), colours (a1, a2, ink, bg, fg: #rrggbb only), logo (a picture's name) and up to 12 sponsors, each a
+   * name (40), an optional logo and a ratio (0.25 to 5). Everything else is dropped and a bad value is left out. Null
+   * when there is nothing usable (a name, a logo, a sponsor or a colour).
+   */
+  function brand(v) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    var js;
+    try {
+      js = JSON.stringify(v);
+    } catch (e) {
+      return null;
+    }
+    if (typeof js !== "string" || js.length > BRAND_MAX) return null;
+    var b = JSON.parse(js), out = { name: brandText(b.name, 60), tagline: brandText(b.tagline, 60), colours: {}, logo: brandPicture(b.logo), sponsors: [] }, i, c, sp, name;
+    c = b.colours;
+    if (c && typeof c === "object") for (i = 0; i < BRAND_COLOURS.length; i++) if (/^#[0-9a-f]{6}$/i.test(String(c[BRAND_COLOURS[i]] || ""))) out.colours[BRAND_COLOURS[i]] = String(c[BRAND_COLOURS[i]]);
+    if (b.sponsors && typeof b.sponsors.length === "number") for (i = 0; i < Math.min(12, b.sponsors.length); i++) {
+      sp = b.sponsors[i];
+      if (!sp || typeof sp !== "object") continue;
+      name = brandText(sp.name, 40);
+      if (name) out.sponsors.push({ name: name, logo: brandPicture(sp.logo), ratio: isFinite(Number(sp.ratio)) && Number(sp.ratio) > 0 ? Math.min(5, Math.max(0.25, Number(sp.ratio))) : 1 });
+    }
+    return out.name || out.logo || out.sponsors.length || Object.keys(out.colours).length ? out : null;
+  }
+
   /** The game's object for this mode, with its size and controls cleaned, or null when it does not start. */
-  function instance(factory, mode, data) {
+  function instance(factory, mode, data, brandData) {
     if (typeof factory !== "function") return null;
     try {
-      var g = factory({ mode: mode === "light" ? "light" : "dark", kit: kit, data: typeof data === "string" ? data : "" });
+      var g = factory({ mode: mode === "light" ? "light" : "dark", kit: kit, data: typeof data === "string" ? data : "", brand: brand(brandData) });
       if (!g || typeof g.start !== "function" || typeof g.step !== "function" || typeof g.draw !== "function") return null;
       g.width = Math.min(480, Math.max(64, Number(g.width) || 240));
       g.height = Math.min(640, Math.max(64, Number(g.height) || 320));
@@ -771,13 +809,14 @@
    * A playable game in `el`. Options: factory (the game function), name, mode ("dark" or "light"), best (a starting
    * best score), onBest(score), onExit() (shows a Back button), onEnd({ score, best, won }), autoplay,
    * saved (what the game kept the last time, given to start), onSave(data) (called when state.save changes), data
-   * (the game's data.txt), images (the game's pictures, { name: a data: address }) and webgl: false (3D views are
-   * then painted as flat faces, as they are where a device has no WebGL).
+   * (the game's data.txt), images ({ name: a data: address }: the game's pictures and the brand's), brand (whose game
+   * this is: framework/README.md, "Whose game it is") and webgl: false (3D views are then painted as flat faces, as
+   * they are where a device has no WebGL).
    */
   function player(el, o) {
     o = o || {};
     var mode = o.mode === "light" ? "light" : "dark";
-    var g = instance(o.factory, mode, o.data);
+    var g = instance(o.factory, mode, o.data, o.brand);
     if (!g) {
       el.innerHTML = '<p class="g-note">This game could not start.</p>';
       return { destroy: function () {}, restart: function () {} };
@@ -1522,5 +1561,5 @@
     }
   }
 
-  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, sounds: Object.keys(NOTES), saveMax: SAVE_MAX, dayNumber: dayNumber, version: 2.6 };
+  root.GamesRuntime = { instance: instance, svg: svg, seeded: seeded, player: player, hud: hud, escape: h, sounds: Object.keys(NOTES), saveMax: SAVE_MAX, dayNumber: dayNumber, brand: brand, version: 2.6 };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -226,7 +226,7 @@ function game(ctx){
     // box8: the eight corners of a box in the kit's order (BOX_P: x is positive for corners 1, 2, 5 and 6), so BOX_F's faces hold.
     var box8=(c,ux,uy,uz,w,h,d)=>{var o=[],e,k,b;for(e=0;e<8;e++){b=[(e&1)!==(e>>1&1)?w/2:-w/2,e&2?h/2:-h/2,e&4?d/2:-d/2];o.push([0,1,2].map((k)=>c[k]+ux[k]*b[0]+uy[k]*b[1]+uz[k]*b[2]));} return o;};
     var axes=(yaw)=>{var c=cos(yaw),sn=sin(yaw);return[[c,0,-sn],[0,1,0],[sn,0,c]];};
-    var six=(c,hi,lo,front)=>[front||c,c,c,c,hi||c,lo||c];
+    var six=(c,hi,lo,face)=>[c,face||c,c,c,hi||c,lo||c];
     var solid=(pts,colour,at,fc)=>mesh(pts,BOX_F,colour,{convex:true,fc:fc,at:at});
     // cube: a box by its centre (or its base), turned by yaw, coloured per face [-z, +z, -x, +x, +y, -y].
     var cube=(c,yaw,w,h,d,fc,base)=>{var A=axes(yaw||0),cc=[c[0],c[1]+(base?h/2:0),c[2]];return solid(box8(cc,A[0],A[1],A[2],w,h,d),null,cc,fc);};
@@ -286,14 +286,14 @@ function game(ctx){
       for(i=0;i<2;i++) for(q=-1;q<=1;q+=2) objs.push(cube(at(beside(34+i*18,q,3.6),U,11.25),yawAt(43),0.4,22.5,0.4,WHITE,false));
     }
     // 6. Signs over the track: the entrance (whose ride this is) and the finish.
-    var arch=(sAt,hgt,wd,hgt2,words,small)=>{
-      var fa=frame(sAt),ux=fa.r,uy=fa.n,panel=at(fa.p,uy,hgt+hgt2/2),e,pc;
+    var arch=(sAt,hgt,wd,hgt2,words,small,logo)=>{
+      var fa=frame(sAt),ux=fa.r,uy=fa.n,uz=at([0,0,0],fa.t,-1),panel=at(fa.p,uy,hgt+hgt2/2),e,pc;
       for(e=-1;e<=1;e+=2){pc=at(fa.p,ux,e*(wd/2+0.4));pc[1]+=hgt/2-0.6;objs.push(solid(box8(pc,ux,uy,fa.t,0.7,hgt+0.6,0.7),"#e3e6ea",pc));}
-      objs.push(solid(box8(panel,ux,uy,fa.t,wd,hgt2,0.5),null,panel,six("#6a6f7a",0,0,"#fffffffe")));
-      return{panel:panel,w:wd,h:hgt2,words:words,small:small};
+      objs.push(solid(box8(panel,ux,uy,uz,wd,hgt2,0.5),null,panel,six("#6a6f7a",0,0,"#fffffffe")));
+      return{panel:panel,w:wd,h:hgt2,words:words,small:small,logo:logo};
     };
     var signs=[];
-    if(seen(frame(60).p,20)) signs.push(arch(60,6.5,13,4,NAME,TAG));
+    if(seen(frame(60).p,20)) signs.push(arch(60,6.5,13,4,NAME,TAG,LOGO));
     if(seen(frame(BRAKE+4).p,20)) signs.push(arch(BRAKE+4,6,12,3.6,"Finish","Thanks for riding  -  "+NAME));
     // 7. Billboards: a panel on a leg, facing the oncoming train, for a sponsor's name or logo.
     var texts=[];
@@ -344,17 +344,16 @@ function game(ctx){
       }
     }
     for(i=max(0,floor((s0-6)/4));i*4<S.length&&S[i*4].s<s0+170;i++) for(q=-1;q<=1;q+=2){var lp=prj(P(S[i*4],q*2.5,1.3));if(lp){over.push(["circle",lp[0],lp[1],dusk>0?5:2,bulb]);}}
-    var panelText=(sg,logoName)=>{
+    var panelText=(sg)=>{
       var c=prj(sg.panel),kw=c?f/c[2]:0,wid=sg.w*kw,hei=sg.h*kw;
       if(!c||c[2]>280||wid<8) return;
-      if(logoName) over.push(["image",logoName,c[0]-hei*1.3,c[1]-hei/2,hei*2.6,hei]);
+      if(sg.logo) over.push(["image",sg.logo,c[0]-hei*1.3,c[1]-hei/2,hei*2.6,hei]);
       else{var size=min(hei*(sg.small?0.42:0.5),wid*0.9/(0.56*sg.words.length));over.push(["text",c[0],c[1]-(sg.small?hei*0.14:0),sg.words,C.bg,size,"center"]);if(sg.small) over.push(["text",c[0],c[1]+hei*0.3,sg.small,C.a1,size*0.42,"center"]);}
     };
-    if(signs.length&&seen(frame(60).p,20)) panelText(signs[0],LOGO);
-    if(signs.length&&signs[signs.length-1].small) panelText(signs[signs.length-1],null);
+    signs.forEach(panelText);
     for(i=0;i<texts.length;i++){
       var tx=texts[i],bc=prj(tx.at);
-      if(!bc||bc[2]>220||up[1]<0.85||tx.facing[0]*dx+tx.facing[1]*dy+tx.facing[2]*dz<-0.55) continue;
+      if(!bc||bc[2]>220||up[1]<0.85||tx.facing[0]*dx+tx.facing[1]*dy+tx.facing[2]*dz>-0.55) continue;
       var bk=f/bc[2],bw=tx.w*bk,bh=tx.h*bk;
       if(tx.sp.logo) over.push(["image",tx.sp.logo,bc[0]-bh*0.78*tx.sp.ratio/2,bc[1]-bh*0.39,bh*0.78*tx.sp.ratio,bh*0.78]);
       else over.push(["text",bc[0],bc[1]-bh*0.08,tx.sp.name,C.bg,max(4,min(bh*0.42,bw*0.84/(0.56*tx.sp.name.length))),"center"]);
