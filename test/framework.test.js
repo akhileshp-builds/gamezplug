@@ -1032,7 +1032,8 @@ test("a game that takes letters is typed at by the checker; letters and keyboard
 
 test("the runtime hands over the data, the day, the pictures and typed letters", () => {
   const rt = readFileSync(resolve(root, "framework/runtime.js"), "utf8");
-  assert.match(rt, /factory\(\{ mode: mode === "light" \? "light" : "dark", kit: kit, data: typeof data === "string" \? data : "" \}\)/);
+  assert.match(rt, /factory\(\{ mode: mode === "light" \? "light" : "dark", kit: kit, data: typeof data === "string" \? data : "", brand: brand\(brandData\) \}\)/);
+  assert.match(rt, /instance\(o\.factory, mode, o\.data, o\.brand\)/);
   assert.match(rt, /g\.start\(rand, demo \? null : plain\(saved\), info\(\)\)/);
   assert.match(rt, /typed: typed\.charAt\(0\)/);
   assert.match(rt, /if \(!\/\^\[a-z0-9-\]\{1,32\}\$\/\.test\(n\) \|\| !PICTURE\.test\(o\.images\[n\]\)\) return;/);
@@ -1040,6 +1041,73 @@ test("the runtime hands over the data, the day, the pictures and typed letters",
   const card = readFileSync(resolve(root, "framework/card-ui.js"), "utf8");
   assert.match(card, /data: typeof GAME_DATA !== "undefined"/);
   assert.match(card, /images: typeof GAME_IMAGES !== "undefined"/);
+  assert.match(card, /brand: typeof GAME_BRAND !== "undefined" \? GAME_BRAND : null/);
+  assert.match(card, /GAME_BRAND_IMAGES/);
+});
+
+test("whose game it is: a brand is plain data a host hands over, copied and cleaned, and its pictures come by name", async () => {
+  const vm = await import("node:vm");
+  const fs = await import("node:fs");
+  const box = vm.createContext({});
+  vm.runInContext(kitJs, box);
+  vm.runInContext(fs.readFileSync(resolve(root, "framework/runtime.js"), "utf8"), box);
+  const rt = box.GamesRuntime;
+  // Nothing, nonsense, or nothing usable: null.
+  assert.equal(rt.brand(undefined), null);
+  assert.equal(rt.brand("Example Expo"), null);
+  assert.equal(rt.brand([]), null);
+  assert.equal(rt.brand({ colours: { a1: "red" }, pad: "x".repeat(5000) }), null);
+  // A copy with only what a game may read: every field checked, the rest dropped.
+  const b = rt.brand({ name: "  Example Expo\u0007 2027 ", tagline: "x".repeat(100), colours: { a1: "#7b3ff2", a2: "red", bg: "#1A1030", other: "#ffffff" }, logo: "Brand Logo!", url: "https://example.com/", sponsors: [{ name: "Example Systems", logo: "brand-sponsor-0", ratio: 2, url: "https://example.com/" }, { name: "" }, "Villa Azul", { name: "Harbor Lane Arcade", logo: "ok-name", ratio: 99 }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(b)), { name: "Example Expo 2027", tagline: "x".repeat(60), colours: { a1: "#7b3ff2", bg: "#1A1030" }, logo: null, sponsors: [{ name: "Example Systems", logo: "brand-sponsor-0", ratio: 2 }, { name: "Harbor Lane Arcade", logo: "ok-name", ratio: 5 }] });
+  assert.equal(rt.brand({ name: "E", sponsors: Array.from({ length: 20 }, (_, i) => ({ name: "S" + i })) }).sponsors.length, 12);
+  assert.deepEqual(JSON.parse(JSON.stringify(rt.brand({ colours: { a1: "#123456" } }))), { name: "", tagline: "", colours: { a1: "#123456" }, logo: null, sponsors: [] });
+  // The game gets it as ctx.brand, and null when the host says nothing.
+  let seen = "unset";
+  const probe = (ctx) => {
+    seen = ctx.brand;
+    return { start() {}, step() {}, draw() {} };
+  };
+  assert.ok(rt.instance(probe, "dark", "", { name: "Example Expo 2027", extra: 1 }));
+  assert.deepEqual(JSON.parse(JSON.stringify(seen)), { name: "Example Expo 2027", tagline: "", colours: {}, logo: null, sponsors: [] });
+  rt.instance(probe, "dark", "");
+  assert.equal(seen, null);
+});
+
+test("the checker plays a quarter of a minute as a branded game: ctx.brand is the sample brand and its pictures count", async () => {
+  const { SAMPLE_BRAND, BRAND_STEPS } = await import("../framework/check.js");
+  assert.equal(SAMPLE_BRAND.logo, "brand-logo");
+  const noop = `start: function () { return { score: 0, over: false }; }, step: function (s) { s.over = s.score > 400; return s; }`;
+  // A game that reads the brand finds the sample one, whole.
+  const picky = ok(`var B = ctx.brand; return { width: 100, height: 80, ${noop}, draw: function () { if (B && (B.name !== "Example Expo 2027" || B.sponsors.length !== 3 || B.sponsors[2].ratio !== 2 || !B.colours.a2)) throw new Error("brand not as sampled"); return [["rect", 0, 0, 100, 80, "bg"]]; } };`);
+  assert.deepEqual(playProblems(picky, kitJs, 600).problems, []);
+  // A logo the brand names may be drawn; one it does not name is refused.
+  // A logo the brand names may be drawn; one it does not name is refused.
+  const logo = ok(`var B = ctx.brand; return { width: 100, height: 80, ${noop}, draw: function () { return B && B.logo ? [["image", B.logo, 0, 0, 5, 5]] : [["rect", 0, 0, 100, 80, "bg"]]; } };`);
+  assert.deepEqual(playProblems(logo, kitJs, 600).problems, []);
+  assert.deepEqual(playProblems(logo, kitJs, 600, { brand: null }).problems, []);
+  const other = ok(`var B = ctx.brand; return { width: 100, height: 80, ${noop}, draw: function () { return B ? [["image", "brand-sponsor-1", 0, 0, 5, 5]] : [["rect", 0, 0, 100, 80, "bg"]]; } };`);
+  assert.match(playProblems(other, kitJs, 600).problems.join(" "), /no picture called "brand-sponsor-1"/);
+  // A brand without the logo: the game, which asks first, draws nothing and passes.
+  assert.deepEqual(playProblems(logo, kitJs, 600, { brand: { name: "No logo" } }).problems, []);
+  // The branded quarter of a minute is played: a short game ends more often than a minute alone would make it.
+  const counter = ok(`return { width: 100, height: 80, start: function () { return { score: 0, over: false }; }, step: function (s, input) { s.score++; s.over = s.score > 150; return s; }, draw: function () { return [["rect", 0, 0, 100, 80, "bg"]]; } };`);
+  const r = playProblems(counter, kitJs, 1200, { brand: SAMPLE_BRAND });
+  assert.deepEqual(r.problems, []);
+  assert.ok(r.report.overs >= Math.floor(1200 / 151) + Math.floor(BRAND_STEPS / 151), "the branded play counts");
+});
+
+test("the card carries whose game it is and its pictures, as data beside the code", async () => {
+  const b = bundle(root);
+  const png = await onePixelPng();
+  const pic = checks.gameImages({ "hero.png": png }).images;
+  const html = cardHtml(b, { brand: { name: "Example Expo</script><script>alert(1)</script>", colours: { a1: "#123456" }, url: "javascript:alert(1)" }, brandImages: { "brand-logo": pic.hero, "Bad Name": pic.hero, "brand-x": "https://x.example/a.png" } });
+  assert.match(html, /var GAME_BRAND = \{"name":"Example Expo\\u003c\/script>\\u003cscript>alert\(1\)\\u003c\/script>"/);
+  assert.doesNotMatch(html, /<script>alert/);
+  assert.match(html, /var GAME_BRAND_IMAGES = \{"brand-logo":"data:image\/png;base64,/);
+  assert.doesNotMatch(html, /x\.example|Bad Name/);
+  assert.equal((html.match(/<\/script>/g) || []).length, 3, "the data cannot close a script");
+  assert.doesNotMatch(cardHtml(b, {}), /var GAME_BRAND = /);
 });
 
 test("the card carries a game's data and pictures, as data beside its code", async () => {

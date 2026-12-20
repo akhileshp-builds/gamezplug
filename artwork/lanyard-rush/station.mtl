@@ -1,0 +1,9 @@
+# Lanyard Rush: station
+newmtl concrete
+Kd 0.6939 0.7231 0.7682
+newmtl strip
+Kd 0.8148 0.7157 0.4342
+newmtl roof
+Kd 1.0000 1.0000 1.0000
+newmtl steel
+Kd 0.7379 0.7682 0.8228

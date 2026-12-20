@@ -172,10 +172,18 @@ export function loadGame(code, kitJs, timeout = 1000) {
 }
 
 /**
- * Plays game.js for a minute of game time with made-up key presses, starting again after each game over, in a
- * sandbox that stops it after 5 seconds. Returns the problems and what happened.
+ * The made-up brand the checker plays every game with for a quarter of a minute: whose game it is, as a host hands it
+ * over (framework/README.md, "Whose game it is"). Every name is fiction; the pictures it names stand in for the host's.
  */
-export function playProblems(code, kitJs, steps = LIMITS.playSteps, { data = "", images = [] } = {}) {
+export const SAMPLE_BRAND = { name: "Example Expo 2027", tagline: "The made-up expo", colours: { a1: "#ff7a1f", a2: "#1fc8ff", ink: "#1b1300", bg: "#141a2e", fg: "#fff6e4" }, logo: "brand-logo", sponsors: [{ name: "Example Systems", logo: "brand-sponsor-0" }, { name: "Villa Azul" }, { name: "Harbor Lane Arcade", logo: "brand-sponsor-2", ratio: 2 }] };
+export const BRAND_STEPS = 900;
+
+/**
+ * Plays game.js for a minute of game time with made-up key presses, starting again after each game over, in a
+ * sandbox that stops it after 5 seconds; then a quarter of a minute more as a host's branded game (the sample
+ * brand, whose pictures count as the game's). Returns the problems and what happened.
+ */
+export function playProblems(code, kitJs, steps = LIMITS.playSteps, { data = "", images = [], brand = SAMPLE_BRAND } = {}) {
   const play = `(function () {
 "use strict";
 var game = (function () { "use strict";
@@ -183,6 +191,7 @@ ${code}
 return game; })();
 var gameData = ${JSON.stringify(typeof data === "string" ? data : "").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")};
 var pictures = ${JSON.stringify(images)};
+var brand = ${JSON.stringify(brand)};
 // The days the checker plays: today and around it, a leap day, the first day and days far off.
 var DAYS = [${dayToday()}, ${dayToday() + 1}, ${dayToday() - 1}, 10285, 0, 20000, 9131, 36524];
 var dayAt = 0;
@@ -222,10 +231,6 @@ var saveOf = function (s, at) {
   if (g.keyboard !== undefined && typeof g.keyboard !== "boolean") out.push("keyboard must be true or false.");
 });
 if (out.length) return { problems: out };
-var g = game({ mode: "dark", kit: GamesKit, data: gameData });
-var held = { left: false, right: false, up: false, down: false, a: false, back: false };
-var ptr = { x: 0, y: 0, down: false, fromX: 0, fromY: 0 };
-var s = g.start(rng, null, nextDay());
 var look = function (list, at) {
   if (!Array.isArray(list)) return "draw(state) must return a list of shapes (step " + at + ").";
   if (list.length > ${LIMITS.shapes}) return "draw(state) returned " + list.length + " shapes; at most ${LIMITS.shapes} (step " + at + ").";
@@ -247,37 +252,53 @@ var look = function (list, at) {
   }
   return "";
 };
-if (!s || typeof s !== "object") return { problems: ["start(rand) must return the state, an object."] };
-var bad = look(g.draw(s), 0);
+var held = { left: false, right: false, up: false, down: false, a: false, back: false };
+var ptr = { x: 0, y: 0, down: false, fromX: 0, fromY: 0 };
+// Plays one game for a number of steps with made-up presses, restarting after each game over; says what went wrong.
+var play = function (g, count) {
+  if (!g || typeof g !== "object") return "game(ctx) must return an object with width, height, start, step and draw.";
+  var s = g.start(rng, lastSave === undefined ? null : JSON.parse(lastSave), nextDay()), bad = look(g.draw(s), 0);
+  if (!s || typeof s !== "object") return "start(rand) must return the state, an object.";
+  if (bad) return bad;
+  for (var n = 1; n <= count; n++) {
+    var hit = { left: false, right: false, up: false, down: false, a: false, back: false };
+    if (n % 6 === 0) ["left", "right", "up", "down", "a"].forEach(function (k) { var on = keys() < 0.3; if (on && !held[k]) hit[k] = true; held[k] = on; });
+    // A game with letters: true is also typed at: a letter now and then, and Backspace.
+    var typed = "";
+    if (g.letters === true && n % 3 === 0) {
+      var r = keys();
+      if (r < 0.12) hit.back = true;
+      else typed = "ETAOINSHRDLUCMWFGYPBVKJXQZ".charAt(Math.floor(keys() * (r < 0.8 ? 12 : 26)));
+    }
+    // A game with pointer: true is also tapped and dragged all over the board.
+    var touch = { x: ptr.x, y: ptr.y, down: ptr.down, hit: false, up: false, fromX: ptr.fromX, fromY: ptr.fromY };
+    if (g.pointer === true && n % 4 === 0) {
+      var was = ptr.down;
+      ptr.x = touch.x = Math.round(keys() * Number(g.width));
+      ptr.y = touch.y = Math.round(keys() * Number(g.height));
+      ptr.down = touch.down = keys() < 0.4;
+      touch.hit = ptr.down && !was;
+      if (touch.hit) { ptr.fromX = touch.fromX = ptr.x; ptr.fromY = touch.fromY = ptr.y; }
+      touch.up = was && !ptr.down;
+    }
+    var next = g.step(s, { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, back: false, hit: hit, typed: typed, pointer: touch }, rng);
+    if (next) s = next;
+    if (!s || typeof s !== "object") return "step must return the state, an object (step " + n + ").";
+    if (s.score === undefined || !isFinite(Number(s.score))) return "state.score must be a number (step " + n + ").";
+    if (n % 15 === 0 || s.over) { bad = look(g.draw(s), n) || saveOf(s, n); if (bad) return bad; }
+    if (s.over) { report.overs++; report.best = Math.max(report.best, Number(s.score) || 0); report.games++; s = g.start(rng, lastSave === undefined ? null : JSON.parse(lastSave), nextDay()); if (!s || typeof s !== "object") return "start(rand) must return the state, an object."; }
+  }
+  return "";
+};
+var g = game({ mode: "dark", kit: GamesKit, data: gameData });
+var bad = play(g, ${steps});
 if (bad) return { problems: [bad] };
-for (var n = 1; n <= ${steps}; n++) {
-  var hit = { left: false, right: false, up: false, down: false, a: false, back: false };
-  if (n % 6 === 0) ["left", "right", "up", "down", "a"].forEach(function (k) { var on = keys() < 0.3; if (on && !held[k]) hit[k] = true; held[k] = on; });
-  // A game with letters: true is also typed at: a letter now and then, and Backspace.
-  var typed = "";
-  if (g.letters === true && n % 3 === 0) {
-    var r = keys();
-    if (r < 0.12) hit.back = true;
-    else typed = "ETAOINSHRDLUCMWFGYPBVKJXQZ".charAt(Math.floor(keys() * (r < 0.8 ? 12 : 26)));
-  }
-  // A game with pointer: true is also tapped and dragged all over the board.
-  var touch = { x: ptr.x, y: ptr.y, down: ptr.down, hit: false, up: false, fromX: ptr.fromX, fromY: ptr.fromY };
-  if (g.pointer === true && n % 4 === 0) {
-    var was = ptr.down;
-    ptr.x = touch.x = Math.round(keys() * Number(g.width));
-    ptr.y = touch.y = Math.round(keys() * Number(g.height));
-    ptr.down = touch.down = keys() < 0.4;
-    touch.hit = ptr.down && !was;
-    if (touch.hit) { ptr.fromX = touch.fromX = ptr.x; ptr.fromY = touch.fromY = ptr.y; }
-    touch.up = was && !ptr.down;
-  }
-  var next = g.step(s, { left: held.left, right: held.right, up: held.up, down: held.down, a: held.a, back: false, hit: hit, typed: typed, pointer: touch }, rng);
-  if (next) s = next;
-  if (!s || typeof s !== "object") return { problems: ["step must return the state, an object (step " + n + ")."] };
-  if (s.score === undefined || !isFinite(Number(s.score))) return { problems: ["state.score must be a number (step " + n + ")."] };
-  if (n % 15 === 0 || s.over) { bad = look(g.draw(s), n) || saveOf(s, n); if (bad) return { problems: [bad] }; }
-  if (s.over) { report.overs++; report.best = Math.max(report.best, Number(s.score) || 0); s = g.start(rng, lastSave === undefined ? null : JSON.parse(lastSave), nextDay()); report.games++; }
-}
+// Then a quarter of a minute as a host's branded game: the sample brand, whose pictures count as the game's own.
+var bp = brand && brand.logo ? [brand.logo] : [];
+if (brand && brand.sponsors) brand.sponsors.forEach(function (sp) { if (sp && sp.logo && bp.indexOf(sp.logo) < 0) bp.push(sp.logo); });
+pictures = pictures.concat(bp);
+bad = play(game({ mode: "light", kit: GamesKit, data: gameData, brand: brand }), ${BRAND_STEPS});
+if (bad) return { problems: [bad] };
 // A game that saves must start from its own save, and from one it does not know (an older version's, or nonsense).
 if (lastSave !== undefined) {
   var tries = [JSON.parse(lastSave), { unknown: true }, { level: -5, round: 1e9 }, 7, []];

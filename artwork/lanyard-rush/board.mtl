@@ -1,0 +1,5 @@
+# Lanyard Rush: board
+newmtl dark
+Kd 0.2664 0.2961 0.3419
+newmtl steel
+Kd 0.7379 0.7682 0.8228

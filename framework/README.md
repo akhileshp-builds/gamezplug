@@ -519,6 +519,36 @@ meshes.push(T.mesh(SHIP, T.material({ colour: "#ffffff", shine: 0.6 }), { x: 2, 
 The lander and the pines of [Beacon Moon](../games/beacon-moon/) were made in Blender by
 [a script](../artwork/beacon-moon/models.py); the tests read those files as Blender wrote them.
 
+## Whose game it is: brand
+
+A host can hand a game an identity, as plain data: an event's name and colours, its logo, the sponsors it wants on the
+billboards. The game reads it as `ctx.brand` and decides what to do with it, or ignores it. It is `null` when the host
+says nothing, so a game always needs a look of its own.
+
+```js
+var B = ctx.brand, NAME = B && B.name ? B.name : "Lanyard Rush", A1 = B && B.colours.a1 ? B.colours.a1 : "#ff7a1f";
+if (B && B.logo) out.push(kit.shape.image(B.logo, 8, 8, 32, 32));            // a picture, by its name
+```
+
+| Field | What it holds |
+| --- | --- |
+| `name`, `tagline` | Plain text, at most 60 characters each; `""` when not given |
+| `colours` | Any of `a1`, `a2`, `ink`, `bg` and `fg`, each `#rrggbb`. A colour the host left out is missing, so have your own |
+| `logo` | The name of a picture, or `null` |
+| `sponsors` | Up to 12 of `{ name, logo, ratio }`: a name (40 characters), a picture's name or `null`, and the picture's width divided by its height (0.25 to 5; 1 when not given) |
+
+- **The runtime cleans it.** A game gets a copy with these fields only: anything else is dropped, a bad value is left
+  out, and a brand longer than 4,000 characters of JSON is refused.
+- **Logos are pictures by name**, drawn like the game's own: with `kit.shape.image`, or as the `map` of a
+  `kit.three` material. The host hands them over as `data:` addresses (PNG, WebP or JPEG) beside the brand. A game still
+  loads nothing, and it never sees an address.
+- **A host gives both** to the player, `GamesRuntime.player(el, { brand, images })`, or to the card,
+  `cardHtml(bundle, { brand, brandImages })`. Use names the game does not use itself, such as `brand-logo` and
+  `brand-sponsor-0`: in the card, a brand's picture takes the place of a game's picture with the same name.
+- **The checker plays every game with a made-up brand** for a quarter of a minute after the usual minute, so a game
+  that reads `ctx.brand` is tried both ways. A game may draw only the brand pictures that its brand names.
+- **Try it:** `npm run dev`, then `/play/<id>?brand=demo`. [Lanyard Rush](../games/lanyard-rush/) is a full example.
+
 ## A bot: the game plays itself
 
 A game may return one more function, `bot(state, rand)`: a player written in code. It returns what it wants to hold
