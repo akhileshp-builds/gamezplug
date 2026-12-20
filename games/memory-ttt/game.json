@@ -1,0 +1,55 @@
+{
+  "$schema": "../../framework/game.schema.json",
+  "id": "memory-ttt",
+  "name": "Veil Grid",
+  "summary": "Three-level memory board game with brief peeks, hidden '?' marks, 3 lives, and smart AI.",
+  "description": "A single-player Memory Tic-Tac-Toe board game across 3 levels (3x3 first-to-3, 3x6 most-runs, and 3x9 four-in-a-row most-runs) with 3 lives and best-score updates on clearing all 3 levels. Playable with mouse, touch or keyboard. Adapted from the FCAI-CU CS213 course project board game suite, built on Dr. Mohamed El-Ramly's bgf framework. Credit to the project team members and to Dr. El-Ramly.",
+  "category": "card-and-board",
+  "tags": [
+    "memory",
+    "tic-tac-toe",
+    "board-game",
+    "levels",
+    "touch",
+    "keyboard"
+  ],
+  "author": {
+    "name": "Shahd Sadek",
+    "github": "bravotchy"
+  },
+  "version": "1.0.3",
+  "license": "MIT",
+  "players": 1,
+  "instructions": {
+    "goal": "Use the brief peek window and memory to outscore the AI across 3 levels without losing all 3 lives.",
+    "controls": [
+      {
+        "keys": "Click or tap a square",
+        "does": "Place your mark"
+      },
+      {
+        "keys": "Arrows, then Place",
+        "does": "Select a square and place a mark"
+      },
+      {
+        "keys": "Show Board button",
+        "does": "Inspect the revealed board after a round"
+      },
+      {
+        "keys": "Next button or Place",
+        "does": "Advance to the next round"
+      }
+    ],
+    "tips": [
+      "Watch the short peek at the start of each round, then track both your marks and AI placements.",
+      "In Levels 2 and 3, aim for multi-run lines across the full board before it fills."
+    ]
+  },
+  "theme": "overclock",
+  "layout": "stacked",
+  "minutes": 3,
+  "art": {
+    "cover": "cover.svg",
+    "alt": "Memory Tic-Tac-Toe board with hidden question marks and revealed marks"
+  }
+}

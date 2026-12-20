@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="600" height="400" role="img" aria-label="Memory Tic-Tac-Toe cover">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0e1528" />
+      <stop offset="55%" stop-color="#1b2d56" />
+      <stop offset="100%" stop-color="#5d89b8" />
+    </linearGradient>
+  </defs>
+  <rect width="600" height="400" rx="22" fill="url(#bg)" />
+
+  <rect x="180" y="72" width="240" height="256" rx="20" fill="#141f3a" stroke="#ffe1c5" stroke-width="3" />
+  <g fill="#1d2c52" stroke="#2f4578" stroke-width="1.5">
+    <rect x="196" y="88" width="64" height="64" rx="11" />
+    <rect x="268" y="88" width="64" height="64" rx="11" />
+    <rect x="340" y="88" width="64" height="64" rx="11" />
+    <rect x="196" y="168" width="64" height="64" rx="11" />
+    <rect x="268" y="168" width="64" height="64" rx="11" />
+    <rect x="340" y="168" width="64" height="64" rx="11" />
+    <rect x="196" y="248" width="64" height="64" rx="11" />
+    <rect x="268" y="248" width="64" height="64" rx="11" />
+    <rect x="340" y="248" width="64" height="64" rx="11" />
+  </g>
+  <text x="228" y="131" fill="#ffe1c5" font-family="system-ui, sans-serif" font-size="32" font-weight="800" text-anchor="middle">?</text>
+  <circle cx="300" cy="120" r="17" fill="none" stroke="#e85d9f" stroke-width="5.5" />
+  <text x="372" y="131" fill="#ffe1c5" font-family="system-ui, sans-serif" font-size="32" font-weight="800" text-anchor="middle">?</text>
+  <text x="228" y="211" fill="#ffe1c5" font-family="system-ui, sans-serif" font-size="32" font-weight="800" text-anchor="middle">?</text>
+  <line x1="286" y1="186" x2="314" y2="214" stroke="#9b87f5" stroke-width="5.5" stroke-linecap="round" />
+  <line x1="314" y1="186" x2="286" y2="214" stroke="#9b87f5" stroke-width="5.5" stroke-linecap="round" />
+  <text x="372" y="211" fill="#ffe1c5" font-family="system-ui, sans-serif" font-size="32" font-weight="800" text-anchor="middle">?</text>
+  <text x="228" y="291" fill="#ffe1c5" font-family="system-ui, sans-serif" font-size="32" font-weight="800" text-anchor="middle">?</text>
+  <text x="300" y="291" fill="#ffe1c5" font-family="system-ui, sans-serif" font-size="32" font-weight="800" text-anchor="middle">?</text>
+  <circle cx="372" cy="280" r="17" fill="none" stroke="#e85d9f" stroke-width="5.5" />
+</svg>
