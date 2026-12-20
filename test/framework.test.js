@@ -1736,3 +1736,9 @@ test("phone: in ChatGPT the card asks once for full screen, and never again once
   const read = (await s.handle({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri: sky.uri } })).body.result.contents[0];
   assert.deepEqual(read._meta["openai/ui"], { availableDisplayModes: ["inline", "fullscreen"] });
 });
+
+test("phone: a phone is known by its screen, and in full screen the card does not tell its whole height", () => {
+  const card = readFileSync(resolve(root, "framework/card-ui.js"), "utf8");
+  assert.match(card, /if \(t === "mobile" \|\| \(s > 0 && s < 600\)\) return true;/);
+  assert.match(card, /if \(window\.openai && window\.openai\.displayMode === "fullscreen"\) \{\n\s+var max = Number\(window\.openai\.maxHeight\);/);
+});

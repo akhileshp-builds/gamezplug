@@ -103,6 +103,14 @@
   var sentHeight = 0;
   function tellHeight() {
     var h = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    // In full screen in ChatGPT the frame is the screen and the card scrolls inside it, so the card does not tell its whole
+    // height (a host that sized the full screen to it left the card nothing to scroll). It tells the height ChatGPT
+    // allows, where ChatGPT says it, and its own height again once it is back in the chat.
+    if (window.openai && window.openai.displayMode === "fullscreen") {
+      var max = Number(window.openai.maxHeight);
+      if (!(max > 0)) return;
+      h = Math.round(max);
+    }
     if (h > 0 && h !== sentHeight) {
       sentHeight = h;
       if (mcp) post({ method: "ui/notifications/size-changed", params: { height: h } });
@@ -540,7 +548,12 @@
   function onPhone() {
     var d = window.openai && window.openai.userAgent && window.openai.userAgent.device;
     var t = d && d.type;
-    return t && t !== "unknown" ? t === "mobile" : window.innerWidth < 640;
+    // The device's own screen decides too: a phone's shorter side is under 600 px whatever the app reports as its device
+    // (in ChatGPT's Android app the card did not take itself for a phone).
+    var s = Math.min(Number(screen.width) || 0, Number(screen.height) || 0);
+    if (t === "mobile" || (s > 0 && s < 600)) return true;
+    if (t === "desktop" || t === "tablet") return false;
+    return window.innerWidth < 640;
   }
   function keep() {
     try {
@@ -584,7 +597,11 @@
     receive(window.openai.toolOutput);
     window.addEventListener("openai:set_globals", function (e) {
       var gl = (e && e.detail && e.detail.globals) || {};
-      if (gl.displayMode) phoneMode(gl.displayMode);
+      if (gl.displayMode) {
+        phoneMode(gl.displayMode);
+        // The frame changed: in full screen the height ChatGPT allows, back in the chat the card's own.
+        setTimeout(tellHeight, 0);
+      }
       if (gl.toolOutput) receive(gl.toolOutput);
       else if ("theme" in gl && state.view !== "play") render();
     }, { passive: true });
