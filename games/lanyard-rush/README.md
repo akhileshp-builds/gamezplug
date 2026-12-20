@@ -27,10 +27,15 @@ From the GamezPlug root: `npm run dev`, then http://localhost:8787/play/lanyard-
 
 ## How it is drawn
 
-Everything is shapes from `draw(state)`: the world is built once at load (the track from a list of elements, the park
-around it), and each frame the visible parts are transformed into the camera's view and rendered with `kit.d3.render`
-in passes (sky, far ground and mountains, the ground, the park and the track, the lit lanes, the train), then the
-riders, the words and logos, the sparks and the HUD are painted on top. The camera sits on the track's own frame behind
-the train, so it banks with the turns and rolls through the loop.
+The ride is one scene for `kit.three`, painted by WebGL with light, shadows and haze. The track, the trees and the
+mountains are each one geometry, made once when the game loads; every frame places them with the train, the halls, the
+gates and the billboards, and puts the camera on the track's own frame, so it banks with the turns and rolls through the
+loop. Names on the signs are geometry too, letters made of strokes, so a hall in front of a sign hides it. A name with a
+letter that font does not have is written over the scene instead. Where there is no WebGL, the same scene is painted as
+flat faces.
+
+The models are in [artwork/lanyard-rush](../../artwork/lanyard-rush/): `models.mjs` writes the `.obj` and `.mtl` files,
+`npm run models -- lanyard-rush` packs them into `data.txt`, `pictures.mjs` makes the grass and `cover.mjs` draws the
+cover from a moment of the game.
 
 MIT. The game, its track, its park and its cover are original work made for this repository.

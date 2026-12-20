@@ -34,7 +34,7 @@
   "minutes": 1,
   "art": {
     "cover": "cover.svg",
-    "alt": "A coaster train full of riders with their hands up cresting a hill above a park of white halls, tents and sponsor billboards at sunset"
+    "alt": "A coaster train with its riders' hands in the air going over the top of a hill, above a green park of halls and trees with mountains and a low sun behind"
   },
   "prompts": ["Let's play Lanyard Rush", "Ride a 3D roller coaster"]
 }

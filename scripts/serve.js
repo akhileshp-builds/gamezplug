@@ -44,7 +44,7 @@ function png(w, h, paint) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) Buffer.from(paint(x, y)).copy(rows, y * (1 + w * 4) + 1 + x * 4);
   return "data:image/png;base64," + Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]).toString("base64");
 }
-const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const hex = (c) => [...[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), 255];
 // A rounded badge with a mark: paint(x, y, inside(x, y), distance from the centre).
 function badge(w, h, bg, mark) {
   const r = Math.min(w, h) / 5, c = hex(bg);
