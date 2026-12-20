@@ -28,13 +28,15 @@ Dash as Santa across snowy landscapes and fiery Earth's Core realms for 60 secon
 
 ## Running Locally
 
-From the repository root (`Node >= 22`):
+`game.js` is a GamezPlug module (`function game(ctx)`) and cannot be opened directly in a browser without the GamezPlug runtime (`ctx.kit`, input loop, sound synth, and canvas renderer).
+
+Run it from the repository root (`Node >= 22`):
 
 ```sh
 npm run dev
 ```
 
-Then open `/play/santa-runner` (or `/play/santa-runner?view=play&demo=1` to watch the built-in bot demo).
+Then open `http://localhost:8787/play/santa-runner` (or `http://localhost:8787/play/santa-runner?view=play&demo=1` to watch the built-in bot demo). Replace `8787` with whatever port `npm run dev` prints.
 
 ## License
 
