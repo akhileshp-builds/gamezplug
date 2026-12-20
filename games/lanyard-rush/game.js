@@ -2,7 +2,7 @@
 // A 3D roller coaster through a conference park at golden hour: lean through the lane gates, scream on the drops, let go
 // before the turns and boost the straights. Whose ride it is arrives as data (ctx.brand): see framework/README.md.
 function game(ctx){
-  var kit=ctx.kit,d3=kit.d3,mix=d3.mix,M=Math,sin=M.sin,cos=M.cos,abs=M.abs,min=M.min,max=M.max,floor=M.floor,sqrt=M.sqrt,PI=M.PI,W=480,H=360,DEG=PI/180,STEP=2,i,j,a,r;
+  var kit=ctx.kit,mix=kit.three.mix,M=Math,sin=M.sin,cos=M.cos,abs=M.abs,min=M.min,max=M.max,floor=M.floor,sqrt=M.sqrt,PI=M.PI,W=480,H=360,DEG=PI/180,STEP=2,i,j,a,r;
   var clamp=(x,a,b)=>(x<a?a:x>b?b:x);
   var smooth=(f)=>(f<=0?0:f>=1?1:f*f*(3-2*f));
   var lerp=(a,b,t)=>a+(b-a)*t;
@@ -95,8 +95,8 @@ function game(ctx){
     .map((h)=>({at:ground(h[0],h[1],h[2]),w:h[3],h:h[4],dep:h[5],kind:h[6],yaw:yawAt(h[0])}));
   var TENTS=[[70,1,18],[70,1,30],[82,-1,22],[36,1,22]].map((t)=>ground(t[0],t[1],t[2]));
   var MOUNTS=[],ROOFS=["#c0503a",C.a1,"#e7e0d4","#4d6fa8"],WHITE=["#e3e6ea","#e3e6ea","#e3e6ea","#e3e6ea","#e3e6ea","#e3e6ea"];
-  // Mountains sit on the sky dome, far away: a backdrop that hazes into the horizon.
-  for(i=0;i<13;i++) MOUNTS.push({a:i/13*2*PI+0.3,h:110+noise(i+17)*90,r:130+noise(i+29)*70});
+  // Mountains ring the park, far away: the haze turns them into silhouettes.
+  for(i=0;i<13;i++){a=i/13*2*PI+0.3;r=330+noise(i+5)*90;MOUNTS.push({at:[245+cos(a)*r,0,170+sin(a)*r],h:90+noise(i+17)*80,r:110+noise(i+29)*60});}
   // Trees: a loose grid over the park, kept off the track, the lake, the plaza and the halls, grouped in 40 m cells.
   var CELLS={},MINX=-70,MINZ=-70,GREEN=["#4f8f3a","#58993f","#4a8538","#61a244"];
   for(i=0;i<42;i++) for(j=0;j<33;j++){
@@ -198,178 +198,180 @@ function game(ctx){
     s.status=s.phase?"Finish! "+fmt(s.score)+" points":next?"Gate "+(s.gi+1)+"/"+s.gates.length+" in "+max(0,M.round(next.s-s.s))+" m"+(z30?(z30===1?"  -  hands up":"  -  hold on"):""):"Finish ahead";
     return s;
   }
-  // ---- Drawing: a chase camera on the track's own frame (it banks and rolls with the ride), the world in passes.
-  var BOX_F=[[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7],[4,5,1,0]],RINGS=11,SEGS=18,DOME=900,LOW=3,U=[0,1,0];
-  var SKY=(function(){
-    var pts=[],faces=[],el,rho;
-    for(var k=0;k<=RINGS;k++){el=-LOW/RINGS*PI/2+k/RINGS*PI/2;rho=cos(el);for(var g=0;g<SEGS;g++) pts.push([rho*cos(g/SEGS*2*PI),sin(el),rho*sin(g/SEGS*2*PI)]);}
-    for(var m=0;m<RINGS;m++) for(var q=0;q<SEGS;q++) faces.push(m===RINGS-1?[m*SEGS+q,m*SEGS+(q+1)%SEGS,RINGS*SEGS]:[m*SEGS+q,m*SEGS+(q+1)%SEGS,(m+1)*SEGS+(q+1)%SEGS,(m+1)*SEGS+q]);
-    pts.push([0,1,0]);
-    return{p:pts,f:faces,ring:faces.map((f)=>floor(f[0]/SEGS))};
+  // ---- The scene in real 3D (ctx.kit.three). The world is built once, here, as geometries, materials and models; every
+  // draw puts them somewhere with a camera on the track's own frame (it banks and rolls with the ride), and kit.three.view
+  // hands the scene to the runtime, which paints it with WebGL or, where a device has none, as flat faces.
+  var T=kit.three,part=function(n){return kit.part(ctx.data,n);};
+  // A model from artwork/lanyard-rush (packed into data.txt), or a plain shape where a host has no data for the game.
+  function model(name,fallback,colours){return T.obj(part(name),{mtl:part(name+"-mtl"),colours:colours,or:fallback});}
+  var dot=function(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];};
+  // builder(): a geometry of flat faces, each wound to face its own outward way, with a colour for each face.
+  function builder(){
+    var pts=[],faces=[],cols=[],k,u,v;
+    function q(a,b,c,d,out,col){
+      u=at(b,a,-1);v=at(c,a,-1);k=pts.length/3;
+      if(d){
+        pts.push(a,b,c,d);
+        faces.push(dot(cross(u,v),out)>=0?[k,k+1,k+2,k+3]:[k+3,k+2,k+1,k]);
+      } else{
+        pts.push(a,b,c);
+        faces.push(dot(cross(u,v),out)>=0?[k,k+1,k+2]:[k+2,k+1,k]);
+      }
+      cols.push(col);
+    }
+    function box(c,s,col,open){
+      var x=c[0],y=c[1],z=c[2],w=s[0]/2,h=s[1]/2,d=s[2]/2,P=function(a,b,e){return[x+a*w,y+b*h,z+e*d];};
+      q(P(-1,1,-1),P(1,1,-1),P(1,1,1),P(-1,1,1),[0,1,0],col);
+      if(!open) q(P(-1,-1,-1),P(1,-1,-1),P(1,-1,1),P(-1,-1,1),[0,-1,0],col);
+      q(P(1,-1,-1),P(1,1,-1),P(1,1,1),P(1,-1,1),[1,0,0],col);
+      q(P(-1,-1,-1),P(-1,1,-1),P(-1,1,1),P(-1,-1,1),[-1,0,0],col);
+      q(P(-1,-1,1),P(1,-1,1),P(1,1,1),P(-1,1,1),[0,0,1],col);
+      q(P(-1,-1,-1),P(1,-1,-1),P(1,1,-1),P(-1,1,-1),[0,0,-1],col);
+    }
+    // A many-sided cone standing on y, its colours going round.
+    function cone(c,r,h,n,colours,twist){
+      var e,a,b,p0,p1,tip=[c[0],c[1]+h,c[2]];
+      for(e=0;e<n;e++){
+        a=e/n*2*PI+(twist||0);b=(e+1)/n*2*PI+(twist||0);
+        p0=[c[0]+cos(a)*r,c[1],c[2]+sin(a)*r];p1=[c[0]+cos(b)*r,c[1],c[2]+sin(b)*r];
+        q(p0,p1,tip,null,[cos(a)+cos(b),h>0?0.2:-0.2,sin(a)+sin(b)],colours[e%colours.length]);
+      }
+    }
+    return{q:q,box:box,cone:cone,done:function(){return T.geometry(pts,faces,{colours:cols});}};
+  }
+  var boxes=function(list,col){var b=builder();list.forEach(function(x){b.box(x[0],x[1],col||"#e3e6ea");});return b.done();};
+  var CAR=model("car",boxes([[[0,0.7,0],[2.4,0.8,3.0]]],C.a1)),SUPPORT=model("support",boxes([[[0,0.5,0],[0.8,1,0.8]]])),
+    STATION=model("station",boxes([[[4.2,-4.85,0],[3,10.3,38]],[[0,12.5,0],[7,0.5,30]]])),
+    HALL=[model("hall",boxes([[[0,5,0],[20,10,30]]]),{red:"#c0503a"}),model("hall",boxes([[[0,5,0],[20,10,30]]]),{red:"#4d6fa8"})],
+    GATE=model("gate",boxes([[[0,2.8,0],[6,5.6,0.5]]])),BOARD=model("board",boxes([[[0,2.3,0],[0.5,4.6,0.5]],[[0,4.6,0],[7.4,3.6,0.45]]])),
+    PILLAR=T.box(0.7,7.1,0.7),PANE=T.plane(1,1),PLANE=T.plane(1,1),DISC=T.cylinder(1,0.04,{sides:24}),HEAD=T.box(1,1,1);
+  // What surfaces are like. The brand's colours paint the train, the gates and the frames; a sponsor's logo is a picture
+  // the host hands over, wrapped on its billboard.
+  var MAT={
+    body:T.material({colour:C.a1,shine:0.55}),gate:T.material({colour:C.a2,shine:0.4}),frame:T.material({colour:C.a2}),steel:T.material({colour:"#ffffff"}),
+    track:T.material({colour:"#ffffff",shine:0.25}),ground:T.material({colour:"#ffffff",map:"grass",repeat:90}),lake:T.material({colour:"#3f7fc4",shine:0.9}),
+    plaza:T.material({colour:"#b9bec6"}),white:T.material({colour:"#ffffff"}),park:T.material({colour:"#ffffff",twoSided:true}),
+    sign:LOGO?T.material({map:LOGO,colour:"#ffffff"}):T.material({colour:"#ffffff"}),
+    win:["#ffd34d",C.a2,"#ffffff","#ff4a4a"].map(function(c){return T.material({colour:c,alpha:0.55,unlit:true,twoSided:true});}),
+    panel:SP.map(function(sp){return sp.logo?T.material({map:sp.logo,colour:"#ffffff"}):T.material({colour:"#ffffff"});})
+  };
+  // P(A, r, n): a point r metres to the side of track sample A and n metres along its up.
+  var P=function(A,r,n){return at(at(A.p,A.r,r),A.n,n);};
+  // The whole track as one geometry: two rails with their outer sides, a spine underneath, ties that say what the track
+  // does next (gold: a drop, red and white: a sharp turn) and lamp posts. Straight runs are one stretch of faces.
+  var TRACK=(function(){
+    var b=builder(),i=0,j,k,A,B,turn,side;
+    while(i<S.length-1){
+      A=S[i];k=1;
+      for(k=4;k>1;k--) if(i+k<S.length){B=S[i+k];turn=(1-dot(A.t,B.t))+(1-dot(A.n,B.n));if(turn<0.004) break;}
+      B=S[min(S.length-1,i+k)];
+      b.q(P(A,-1.78,0.18),P(B,-1.78,0.18),P(B,-1.42,0.18),P(A,-1.42,0.18),A.n,"#d6dde6");
+      b.q(P(A,1.42,0.18),P(B,1.42,0.18),P(B,1.78,0.18),P(A,1.78,0.18),A.n,"#d6dde6");
+      b.q(P(A,-1.78,0.18),P(B,-1.78,0.18),P(B,-1.78,-0.12),P(A,-1.78,-0.12),at([0,0,0],A.r,-1),"#9aa4b2");
+      b.q(P(A,1.78,0.18),P(B,1.78,0.18),P(B,1.78,-0.12),P(A,1.78,-0.12),A.r,"#9aa4b2");
+      b.q(P(A,-0.5,-1.1),P(B,-0.5,-1.1),P(B,0.5,-1.1),P(A,0.5,-1.1),at([0,0,0],A.n,-1),"#c9ced6");
+      b.q(P(A,-0.5,-0.45),P(B,-0.5,-0.45),P(B,-0.5,-1.1),P(A,-0.5,-1.1),at([0,0,0],A.r,-1),"#b9bfc8");
+      b.q(P(A,0.5,-0.45),P(B,0.5,-0.45),P(B,0.5,-1.1),P(A,0.5,-1.1),A.r,"#b9bfc8");
+      i+=k;
+    }
+    for(i=0;i<S.length;i+=2){A=S[i];b.q(P(A,-1.9,-0.05),P(A,1.9,-0.05),at(P(A,1.9,-0.05),A.t,0.45),at(P(A,-1.9,-0.05),A.t,0.45),A.n,A.z===2?(i%4?"#e8413f":"#f4f4f4"):A.z===1?"#ffcf58":"#6b4a3a");}
+    for(i=0;i<S.length;i+=12){side=(i/12)%2?1:-1;b.box(P(S[i],side*4.5,2.7),[0.22,5.4,0.22],"#dfe3ea",true);}
+    return b.done();
   })();
-  // The light along the ride, golden hour to dusk: zenith, haze at the horizon, the sun's way, the park's ambient light, the windows, the sun.
+  var TREES=(function(){
+    var b=builder();
+    CELLS.forEach(function(c){for(var n=0;n<c.pts.length;n+=8){var p=c.pts.slice(n,n+8),col=c.cols[n/4];[0,1].forEach(function(k){var o=k?[0,0,1]:[1,0,0];b.q(p[k*4],p[k*4+1],p[k*4+2],p[k*4+3],o,col);b.q(p[k*4],p[k*4+1],p[k*4+2],p[k*4+3],at([0,0,0],o,-1),col);});}});
+    return b.done();
+  })();
+  var MOUNTS3=(function(){var b=builder();MOUNTS.forEach(function(m){b.cone([m.at[0],-2,m.at[2]],m.r,m.h,7,["#6c74a8","#5f6a9c"],m.a);});return b.done();})();
+  var TENT=(function(){var b=builder();b.cone([0,0,0],5.5,7.5,8,["#ffffff",C.a2,"#ffffff",C.a1]);return b.done();})();
+  // The riders of one car, in the car's own frame: four torsos with their heads, their lanyards a badge on the chest.
+  var RIDERS=(function(){
+    var b=builder(),SKIN=["#f1c9a5","#d9a06b","#8d5a3b","#5c3a21"],SHIRT=[C.a2,"#ffffff","#ffe066",C.a1];
+    for(var q=0;q<4;q++){var x=q%2?0.5:-0.5,z=q<2?-0.8:0.2;b.box([x,1.48,z+0.05],[0.5,0.42,0.3],SHIRT[q]);b.box([x,1.38,z+0.21],[0.14,0.12,0.02],C.a2);b.cone([x,1.55,z+0.05],0.2,0.19,4,[SKIN[q]],PI/4);b.cone([x,1.93,z+0.05],0.2,-0.19,4,[SKIN[q]],PI/4);}
+    return b.done();
+  })();
+  // The light along the ride, golden hour to dusk: zenith, haze at the horizon, the sun's way, the park's light, the windows, the sun.
   var DAY=[["#3a78cf","#f4c48a",[-0.55,0.3,0.78],0.58,"#3a4a6a","#fff3d2"],["#2b3f8c","#ff9a5c",[-0.75,0.14,0.65],0.5,"#6a5a7a","#ffd9a0"],["#0c1440","#c0507a",[-0.2,0.55,-0.8],0.42,"#ffd27a","#9fb4ff"]];
   var day=(t,k)=>{var f=t*2,i=min(1,floor(f)),u=smooth(f-i);return k===2?norm([lerp(DAY[i][2][0],DAY[i+1][2][0],u),lerp(DAY[i][2][1],DAY[i+1][2][1],u),lerp(DAY[i][2][2],DAY[i+1][2][2],u)]):k===3?lerp(DAY[i][3],DAY[i+1][3],u):mix(DAY[i][k],DAY[i+1][k],u);};
   function draw(s){
-    var fov=min(88,72+16*clamp((s.v-14)/24,0,1)+(s.boosting?4:0)),f=H/2/M.tan(fov*DEG/2),q,c,v;
+    var fov=min(88,72+16*clamp((s.v-14)/24,0,1)+(s.boosting?4:0)),f=H/2/M.tan(fov*DEG/2),q,c;
     // The camera: behind the last car on the track's frame, looking at the train and a little ahead.
     var s0=s.s-21,sh=s.shake?(noise(s.t)-0.5)*s.shake*0.05:0,cf=frame(s0),tp=frame(s.s-8).p;
     var cp=[cf.p[0]+cf.n[0]*6+cf.r[0]*(s.x*0.9)+sh,cf.p[1]+cf.n[1]*6+sh*0.5,cf.p[2]+cf.n[2]*6+cf.r[2]*(s.x*0.9)-sh];
-    var fw=norm([cf.t[0]*0.6+(tp[0]-cp[0])*0.08,cf.t[1]*0.6+(tp[1]-cp[1])*0.08+0.02,cf.t[2]*0.6+(tp[2]-cp[2])*0.08]),up=cf.n,d=fw[0]*up[0]+fw[1]*up[1]+fw[2]*up[2],ux=cross(up,fw);
-    up=norm([up[0]-fw[0]*d,up[1]-fw[1]*d,up[2]-fw[2]*d]);
-    var ax=ux[0],ay=ux[1],az=ux[2],bx=up[0],by=up[1],bz=up[2],dx=fw[0],dy=fw[1],dz=fw[2],cx=cp[0],cy=cp[1],cz=cp[2];
-    // V: a world point in the camera's view. seen: whether something at a point may be on screen. prj: where it lands on the board.
-    var V=(p)=>{var x=p[0]-cx,y=p[1]-cy,z=p[2]-cz;return[x*ax+y*ay+z*az,x*bx+y*by+z*bz,x*dx+y*dy+z*dz];};
-    var seen=(p,r)=>{var v=V(p);return v[2]>-r&&v[2]<330&&abs(v[0])<v[2]*0.95+r&&abs(v[1])<v[2]*0.8+r;};
-    var prj=(p)=>{var v=V(p);return v[2]<0.4?null:[W/2+v[0]*f/v[2],H/2-v[1]*f/v[2],v[2]];};
-    var mesh=(pts,faces,colour,o)=>{var p=pts.map(V);return{p:p,f:o.cut?faces.filter((f)=>f.every((e)=>p[e][2]>o.cut)):faces,c:colour,fc:o.fc||null,two:!!o.two,convex:!!o.convex,at:o.at?V(o.at):[0,0,0]};};
-    // box8: the eight corners of a box in the kit's order (BOX_P: x is positive for corners 1, 2, 5 and 6), so BOX_F's faces hold.
-    var box8=(c,ux,uy,uz,w,h,d)=>{var o=[],e,k,b;for(e=0;e<8;e++){b=[(e&1)!==(e>>1&1)?w/2:-w/2,e&2?h/2:-h/2,e&4?d/2:-d/2];o.push([0,1,2].map((k)=>c[k]+ux[k]*b[0]+uy[k]*b[1]+uz[k]*b[2]));} return o;};
-    var axes=(yaw)=>{var c=cos(yaw),sn=sin(yaw);return[[c,0,-sn],[0,1,0],[sn,0,c]];};
-    var six=(c,hi,lo,face)=>[c,face||c,c,c,hi||c,lo||c];
-    var solid=(pts,colour,at,fc)=>mesh(pts,BOX_F,colour,{convex:true,fc:fc,at:at});
-    // cube: a box by its centre (or its base), turned by yaw, coloured per face [-z, +z, -x, +x, +y, -y].
-    var cube=(c,yaw,w,h,d,fc,base)=>{var A=axes(yaw||0),cc=[c[0],c[1]+(base?h/2:0),c[2]];return solid(box8(cc,A[0],A[1],A[2],w,h,d),null,cc,fc);};
-    var cone=(c,r,h,n,fc)=>{var pts=[],faces=[],e;for(e=0;e<n;e++) pts.push([c[0]+cos(e/n*2*PI)*r,c[1],c[2]+sin(e/n*2*PI)*r]);pts.push([c[0],c[1]+h,c[2]]);for(e=0;e<n;e++) faces.push([e,(e+1)%n,n]);return mesh(pts,faces,null,{convex:true,fc:faces.map((x,k)=>fc[k%fc.length]),at:[c[0],c[1]+h*0.3,c[2]]});};
-    var pyramid=(c,yaw,w,h,d,colour)=>{var A=axes(yaw),b=box8(c,A[0],A[1],A[2],w,0,d);return mesh([b[3],b[2],b[6],b[7],[c[0],c[1]+h,c[2]]],[[0,1,4],[1,2,4],[2,3,4],[3,0,4]],colour,{convex:true,at:[c[0],c[1]+h*0.25,c[2]]});};
-    var quad=(a,b,c,d,colour)=>mesh([a,b,c,d],[[0,1,2,3]],colour,{two:true});
-    var fan=(c,r,n,y,colour)=>{var pts=[],faces=[],e;for(e=0;e<n;e++) pts.push([c[0]+cos(e/n*2*PI)*r,y,c[2]+sin(e/n*2*PI)*r]);pts.push([c[0],y,c[2]]);for(e=0;e<n;e++) faces.push([e,(e+1)%n,n]);return mesh(pts,faces,colour,{two:true});};
-    var cam=d3.camera({x:0,y:0,z:0,fov:fov,far:1000,width:W,height:H});
+    var fw=norm([cf.t[0]*0.6+(tp[0]-cp[0])*0.08,cf.t[1]*0.6+(tp[1]-cp[1])*0.08+0.02,cf.t[2]*0.6+(tp[2]-cp[2])*0.08]),up=cf.n,d=dot(fw,up),ux=cross(up,fw);
+    up=norm(at(up,fw,-d));
+    var cam=T.camera({x:cp[0],y:cp[1],z:cp[2],look:at(cp,fw,1),up:up,fov:fov,near:0.5,far:900});
+    // near(p, r): whether something at p, r wide, may be on screen: in front of the camera and within the haze.
+    var near=function(p,r){var v=at(p,cp,-1);return dot(v,fw)>-r&&dot(v,v)<(380+r)*(380+r);};
     var t=clamp(s.s/BRAKE,0,1),zenith=day(t,0),haze=day(t,1),sun=day(t,2),amb=day(t,3),glow=day(t,4),sunCol=day(t,5),dusk=clamp((t-0.45)*2.2,0,1);
-    var opts={fog:haze,fogStart:60,fogEnd:300,light:sun,ambient:amb};
-    // 1. The sky, all unlit: a dome from the haze below the horizon to the zenith around the camera, the mountains on it
-    // and the sun. A face with a vertex more than 70 degrees from the view axis is never on screen (the board sees 64 at
-    // most); dropping it keeps the clipper from turning it into a sliver.
-    var CUT=DOME*0.34,sb=norm(cross(sun,abs(sun[1])>0.9?[1,0,0]:U)),sc=cross(sun,sb),sc0=at([cx,cy,cz],sun,DOME*0.95),disc=[],halo=[],sky=[],mcol=mix(haze,"#6c74a8",0.38),ring=[0,1,2,3,4,5,6,7,8,9,10,11];
-    var dome=mesh(SKY.p.map((v)=>[cx+v[0]*DOME,cy+v[1]*DOME,cz+v[2]*DOME]),SKY.f,null,{two:true,at:[cx,cy,cz],cut:CUT,fc:SKY.ring.map((k)=>mix(haze,zenith,M.pow(max(0,k-LOW)/(RINGS-LOW),0.35)))});
-    for(i=0;i<12;i++){a=i/12*2*PI;disc.push(at(at(sc0,sb,cos(a)*32),sc,sin(a)*32));halo.push(at(at(sc0,sb,cos(a)*120),sc,sin(a)*120));}
-    for(i=0;i<MOUNTS.length;i++){var ma=MOUNTS[i],mb=[],mf=[];for(q=0;q<5;q++) mb.push([cx+cos(ma.a+(q-2)*ma.r/DOME)*DOME,-8,cz+sin(ma.a+(q-2)*ma.r/DOME)*DOME]);mb.push([cx+cos(ma.a)*DOME,ma.h,cz+sin(ma.a)*DOME]);for(q=0;q<4;q++) mf.push([q,q+1,5]);sky.push(mesh(mb,mf,mcol,{two:true,cut:CUT}));}
-    sky.push(mesh(halo,[ring],fade(sunCol,0.16),{two:true,cut:CUT}),mesh(disc,[ring],sunCol,{two:true,cut:CUT}));
-    var out=d3.render(cam,[dome].concat(sky),{ambient:1,maxFaces:400}),over=[];
-    // 2. The ground: 45 m tiles of grass around the camera, fading into the haze.
-    var gp=[],gf=[],gc=[];
-    for(i=-4;i<5;i++) for(q=-4;q<5;q++){
-      var x0=(floor(cx/45)+i)*45-22.5,z0=(floor(cz/45)+q)*45-22.5;
-      gp.push([x0,0,z0],[x0+45,0,z0],[x0+45,0,z0+45],[x0,0,z0+45]);
-      gf.push([gp.length-4,gp.length-3,gp.length-2,gp.length-1]);
-      gc.push(GREEN[floor(noise((x0+500)*0.37+(z0+500)*0.11)*4)]);
-    }
-    out=out.concat(d3.render(cam,mesh(gp,gf,null,{two:true,fc:gc}),opts));
-    var objs=[fan(LAKE,26,14,0.05,"#3f7fc4")];
-    // 3. The halls (with lit window bands) and the tents.
-    for(i=0;i<HALLS.length;i++){
-      var hl=HALLS[i];
-      if(!seen(hl.at,max(hl.w,hl.dep))) continue;
-      var roof=ROOFS[hl.kind],A=axes(hl.yaw),b2=box8([hl.at[0],hl.at[1]+hl.h*0.62,hl.at[2]],A[0],A[1],A[2],hl.w+0.12,hl.h*0.26,hl.dep*0.86);
-      objs.push(cube(hl.at,hl.yaw,hl.w,hl.h,hl.dep,six("#efe8da",roof,"#555c66"),true),pyramid([hl.at[0],hl.at[1]+hl.h,hl.at[2]],hl.yaw,hl.w+1.5,hl.w*0.28,hl.dep+1.5,roof));
-      objs.push(mesh([b2[1],b2[5],b2[6],b2[2],b2[4],b2[0],b2[3],b2[7]],[[0,1,2,3],[4,5,6,7]],fade(glow,0.9),{two:true}));
-    }
-    for(i=0;i<TENTS.length;i++) if(seen(TENTS[i],8)) objs.push(cone(TENTS[i],5.5,7.5,8,["#ffffff",i%2?C.a2:C.a1]));
-    // 4. Trees, by cell.
-    for(i=0;i<CELLS.length;i++) if(seen(CELLS[i].at,32)) objs.push(mesh(CELLS[i].pts,CELLS[i].faces,null,{two:true,fc:CELLS[i].cols}));
-    // 5. The track: a deck, ties and a spine nearby, the deck only far away; supports; the station.
-    // P(A, r, n): a point r metres to the side of sample A and n metres along its up.
-    var P=(A,r,n)=>at(at(A.p,A.r,r),A.n,n),i0=max(0,floor((s0-8)/STEP)),i1=min(S.length-2,floor((s0+210)/STEP)),near,A1,B1,step2;
-    for(i=i0;i<=i1;i+=step2){
-      A1=S[i];near=A1.s-s0<70;step2=near?1:2;B1=S[min(S.length-1,i+step2)];
-      objs.push(quad(P(A1,-1.6,0.18),P(B1,-1.6,0.18),P(B1,1.6,0.18),P(A1,1.6,0.18),"#d6dde6"));
-      if(!near||A1.s-s0<-4) continue;
-      objs.push(quad(P(A1,-1.6,0.18),P(A1,-1.6,-0.3),P(B1,-1.6,-0.3),P(B1,-1.6,0.18),"#9aa4b2"),quad(P(A1,1.6,0.18),P(A1,1.6,-0.3),P(B1,1.6,-0.3),P(B1,1.6,0.18),"#9aa4b2"));
-      if(i%2===0) objs.push(quad(P(A1,-1.9,-0.2),P(A1,1.9,-0.2),at(P(A1,1.9,-0.2),A1.t,0.5),at(P(A1,-1.9,-0.2),A1.t,0.5),A1.z===2?(i%4?"#e8413f":"#f4f4f4"):A1.z===1?"#ffcf58":"#6b4a3a"));
-      objs.push(quad(P(A1,-0.5,-1.1),P(A1,0.5,-1.1),P(B1,0.5,-1.1),P(B1,-0.5,-1.1),"#c9ced6"));
-      objs.push(quad(P(A1,-0.5,-0.45),P(A1,-0.5,-1.1),P(B1,-0.5,-1.1),P(B1,-0.5,-0.45),"#b9bfc8"),quad(P(A1,0.5,-0.45),P(A1,0.5,-1.1),P(B1,0.5,-1.1),P(B1,0.5,-0.45),"#b9bfc8"));
-      if(i%6===0&&A1.p[1]>3.5){var col=P(A1,0,-1.1),cc=[col[0],col[1]/2,col[2]];objs.push(solid(box8(cc,[1,0,0],U,[0,0,1],0.7,col[1],0.7),"#e3e6ea",cc));}
-    }
-    if(s0<130){
-      objs.push(cube(beside(43,1,4.2),yawAt(43),3,1.2,38,["#8a9099","#8a9099","#6f757d","#8a9099","#e9dcb0","#6f757d"],false));
-      objs.push(cube(at(beside(43,0,0),U,12.5),yawAt(43),7,0.5,30,six("#8d949e",C.a1,"#dfe3eafc"),false));
-      for(i=0;i<2;i++) for(q=-1;q<=1;q+=2) objs.push(cube(at(beside(34+i*18,q,3.6),U,11.25),yawAt(43),0.4,22.5,0.4,WHITE,false));
-    }
-    // 6. Signs over the track: the entrance (whose ride this is) and the finish.
-    var arch=(sAt,hgt,wd,hgt2,words,small,logo)=>{
-      var fa=frame(sAt),ux=fa.r,uy=fa.n,uz=at([0,0,0],fa.t,-1),panel=at(fa.p,uy,hgt+hgt2/2),e,pc;
-      for(e=-1;e<=1;e+=2){pc=at(fa.p,ux,e*(wd/2+0.4));pc[1]+=hgt/2-0.6;objs.push(solid(box8(pc,ux,uy,fa.t,0.7,hgt+0.6,0.7),"#e3e6ea",pc));}
-      objs.push(solid(box8(panel,ux,uy,uz,wd,hgt2,0.5),null,panel,six("#6a6f7a",0,0,"#fffffffe")));
-      return{panel:panel,w:wd,h:hgt2,words:words,small:small,logo:logo};
-    };
+    var meshes=[T.mesh(PLANE,MAT.ground,{x:floor(cp[0]/15.56)*15.56,y:-0.02,z:floor(cp[2]/15.56)*15.56,scale:[1400,1,1400]}),T.mesh(DISC,MAT.lake,{x:LAKE[0],y:0.02,z:LAKE[2],scale:26}),T.mesh(DISC,MAT.plaza,{x:8,y:0.01,z:14,scale:30}),T.mesh(TRACK,MAT.track),T.mesh(TREES,MAT.park),T.mesh(MOUNTS3,MAT.park)],i,hl,f,p,m;
+    // Supports down to the ground, the halls with their roofs, the tents, the station.
+    for(i=max(0,floor((s0-60)/STEP));i<min(S.length,floor((s0+300)/STEP));i+=8) if(S[i].p[1]>3.5) meshes.push(T.mesh(SUPPORT,MAT.steel,{x:P(S[i],0,-1.1)[0],y:0,z:P(S[i],0,-1.1)[2],scale:[1,S[i].p[1]-1.1,1]}));
+    for(i=0;i<HALLS.length;i++){hl=HALLS[i];if(near(hl.at,max(hl.w,hl.dep))) meshes.push(T.mesh(HALL[hl.kind===3?1:0],MAT.white,{x:hl.at[0],y:0,z:hl.at[2],yaw:hl.yaw,scale:[hl.w/20,hl.h/10,hl.dep/30]}));}
+    for(i=0;i<TENTS.length;i++) if(near(TENTS[i],8)) meshes.push(T.mesh(TENT,MAT.park,{x:TENTS[i][0],y:0,z:TENTS[i][2]}));
+    if(s0<140){f=frame(43);meshes.push(T.mesh(STATION,MAT.white,{x:f.p[0],y:f.p[1],z:f.p[2],up:f.n,face:f.t}));}
+    // Signs over the track: the entrance (whose ride this is) and the finish. A panel wears the logo, or stays white
+    // for its name, drawn over it.
     var signs=[];
-    if(seen(frame(60).p,20)) signs.push(arch(60,6.5,13,4,NAME,TAG,LOGO));
-    if(seen(frame(BRAKE+4).p,20)) signs.push(arch(BRAKE+4,6,12,3.6,"Finish","Thanks for riding  -  "+NAME));
-    // 7. Billboards: a panel on a leg, facing the oncoming train, for a sponsor's name or logo.
+    function arch(sAt,hgt,wd,hgt2,material,words,small){
+      var fa=frame(sAt),e,pc,panel=at(fa.p,fa.n,hgt+hgt2/2);
+      if(!near(fa.p,20)) return;
+      for(e=-1;e<=1;e+=2){pc=at(fa.p,fa.r,e*(wd/2+0.4));pc=at(pc,fa.n,hgt/2-0.6);meshes.push(T.mesh(PILLAR,MAT.steel,{x:pc[0],y:pc[1],z:pc[2],up:fa.n,face:fa.t}));}
+      meshes.push(T.mesh(HEAD,material,{x:panel[0],y:panel[1],z:panel[2],up:fa.n,face:fa.t,scale:[wd,hgt2,0.5]}));
+      signs.push({panel:panel,n:fa.n,t:fa.t,w:wd,h:hgt2,words:words,small:small});
+    }
+    if(s0<120) arch(60,6.5,13,4,MAT.sign,NAME,TAG);
+    if(s0>BRAKE-200) arch(BRAKE+4,6,12,3.6,MAT.white,"Finish","Thanks for riding  -  "+NAME);
+    // Billboards: a frame on a leg facing the oncoming train, its panel wearing the sponsor's logo (or white for a name).
     var texts=[];
     for(i=0;i<BOARDS.length;i++){
-      var bd=BOARDS[i],pos=ground(bd[0],bd[1],bd[2]),fb=frame(bd[0]);
-      if(!seen(pos,8)) continue;
-      var facing=norm([-fb.t[0],0,-fb.t[2]]),across=norm(cross(U,facing)),pc2=[pos[0],4.6,pos[2]];
-      objs.push(solid(box8([pos[0],2.3,pos[2]],across,U,facing,0.5,4.6,0.5),"#8d949e",[pos[0],2.3,pos[2]]));
-      objs.push(solid(box8(pc2,across,U,facing,7.4,3.6,0.45),null,pc2,six(C.a2,0,"#5a606b","#fffffffe")));
-      texts.push({sp:SP[(floor(i/2)+(bd[1]>0?0:1))%SP.length],at:at(pc2,facing,0.3),w:7.4,h:3.6,facing:facing});
+      var bd=BOARDS[i],pos=ground(bd[0],bd[1],bd[2]),fb=frame(bd[0]),facing=norm([-fb.t[0],0,-fb.t[2]]),sp=SP[(floor(i/2)+(bd[1]>0?0:1))%SP.length];
+      if(!near(pos,8)) continue;
+      meshes.push(T.mesh(BOARD,MAT.frame,{x:pos[0],y:0,z:pos[2],face:facing}),T.mesh(HEAD,MAT.panel[SP.indexOf(sp)],{x:pos[0]+facing[0]*0.3,y:4.6,z:pos[2]+facing[2]*0.3,face:facing,scale:[7.2,3.4,0.12]}));
+      texts.push({sp:sp,at:[pos[0]+facing[0]*0.5,4.6,pos[2]+facing[2]*0.5],facing:facing});
     }
-    // 8. Gates: two pillars, a beam and three lit windows over the lanes.
-    var glows=[],labels=[];
+    // Gates: the arch, and three lit windows over the lanes that say what each pays.
     for(i=s.gi;i<s.gates.length;i++){
       var gt=s.gates[i],gf=frame(gt.s);
-      if(!seen(gf.p,10)||gt.s-s0>230) continue;
-      var gux=gf.r,guy=gf.n,bm=at(gf.p,guy,5.2),Q=(r,n)=>at(at(gf.p,gux,r),guy,n),pc3;
-      for(q=-1;q<=1;q+=2){pc3=Q(q*2.7,2.3);objs.push(solid(box8(pc3,gux,guy,gf.t,0.5,5.6,0.5),C.a2,pc3));}
-      objs.push(solid(box8(bm,gux,guy,gf.t,6,0.5,0.5),C.a2,bm));
-      for(q=0;q<3;q++){
-        var v2=gt.w[q],cx2=(q-1)*1.1,hw=q===1?0.42:0.58,col2=gt.hit>=0?(gt.hit?"#ffffff30":"#ff4a4a30"):v2===0?"#ff4a4aa8":v2>=300?"#ffd34db0":v2>=150?fade(C.a2,0.7):"#ffffffa0";
-        glows.push(quad(Q(cx2-hw,0.3),Q(cx2+hw,0.3),Q(cx2+hw,4.6),Q(cx2-hw,4.6),col2));
-        labels.push({at:Q(cx2,4.95),v:v2,hit:gt.hit});
-      }
+      if(!near(gf.p,10)||gt.s-s0>260) continue;
+      meshes.push(T.mesh(GATE,MAT.gate,{x:gf.p[0],y:gf.p[1],z:gf.p[2],up:gf.n,face:gf.t}));
+      for(q=0;q<3;q++){var v2=gt.w[q],c2=at(at(gf.p,gf.r,(q-1)*1.1),gf.n,2.45);meshes.push(T.mesh(PANE,MAT.win[gt.hit>=0?(gt.hit?2:3):v2===0?3:v2>=300?0:v2>=150?1:2],{x:c2[0],y:c2[1],z:c2[2],up:gf.t,scale:[q===1?0.84:1.16,1,4.3]}));}
     }
-    out=out.concat(d3.render(cam,objs,opts));
-    out=out.concat(d3.render(cam,glows,opts));
-    // 9. The train: five cars on the rail, each leaning and rolling with the player.
-    var train=[],riders=[],SKIN=["#f1c9a5","#d9a06b","#8d5a3b","#5c3a21","#f6d7bb"],SHIRT=[C.a2,"#ffffff","#ffe066",C.a1,"#7bd389"],lean=s.x*1.1,roll=s.x*0.16,body=[C.a1,C.a1,C.a1,C.a1,"#2a2622","#3a3330"];
+    // The train: five cars on the rail, each leaning and rolling with the player, its riders with them.
+    var riders=[],lean=s.x*1.1,roll=s.x*0.16,hands=s.hands,tr=frame(s.s-6.8);
     for(i=0;i<5;i++){
-      var cfr=frame(s.s-i*3.4),cr=cfr.r,cn=cfr.n,ct=cfr.t,n3=[cn[0]*cos(roll)-cr[0]*sin(roll),cn[1]*cos(roll)-cr[1]*sin(roll),cn[2]*cos(roll)-cr[2]*sin(roll)],r3=cross(n3,ct);
-      var cc=at(at(cfr.p,n3,0.8),r3,lean),tc=at(cc,n3,0.47),nc=at(at(cc,ct,1.7),n3,-0.05);
-      train.push(solid(box8(cc,r3,n3,ct,2.4,0.9,3.0),null,cc,body),solid(box8(tc,r3,n3,ct,2.5,0.1,3.1),C.ink,tc));
-      if(i===0) train.push(solid(box8(nc,r3,n3,ct,2.2,0.7,0.8),null,nc,six(C.a1,0,"#3a3330")));
-      for(q=0;q<4;q++) riders.push({p:at(at(at(cc,n3,0.85),r3,q%2?0.55:-0.55),ct,q<2?0.55:-0.55),skin:SKIN[(i*4+q)%5],shirt:SHIRT[(i*4+q)%5]});
+      var cfr=frame(s.s-i*3.4),cr=cfr.r,cn=cfr.n,ct=cfr.t,n3=norm(at(at([0,0,0],cn,cos(roll)),cr,sin(roll))),r3=cross(n3,ct),cc=at(at(cfr.p,n3,0),r3,lean),place={x:cc[0],y:cc[1],z:cc[2],up:n3,face:ct};
+      meshes.push(T.mesh(CAR,MAT.body,place),T.mesh(RIDERS,MAT.white,place));
+      for(q=0;q<4;q++) riders.push({p:at(at(at(cc,n3,1.72),r3,q%2?0.5:-0.5),ct,q<2?-0.8:0.2),n3,r3,skin:["#f1c9a5","#d9a06b","#8d5a3b","#5c3a21"][(i*4+q)%4]});
     }
-    out=out.concat(d3.render(cam,train,opts));
-    // 10. On top: the riders with their lanyards, festoon lights, words and logos, lamp bulbs, sparks, then the HUD.
-    var hands=s.hands,bulb=fade("#ffc04a",0.35+dusk*0.65);
+    // Festoon lights along the track come on at dusk: the four nearest light the scene.
+    var lamps=[];
+    if(dusk>0.25) for(i=max(0,floor((s0-20)/STEP));i<min(S.length,floor((s0+60)/STEP));i+=8) for(q=-1;q<=1;q+=2){var lp=P(S[i],q*2.5,1.3);lamps.push(T.lamp(lp[0],lp[1],lp[2],"#ffc04a",9,1.2*dusk));}
+    var view=T.view(0,0,W,H,cam,meshes,{sky:[zenith,haze],fog:haze,fogStart:40,fogEnd:380,ambient:[mix("#8a90b8","#3a3a66",dusk),mix("#6a6058","#2a2438",dusk)],sun:{from:sun,colour:sunCol,power:lerp(1.1,0.5,dusk),shadow:{x:tr.p[0],y:0,z:tr.p[2],size:70}},lamps:lamps});
+    // Over the scene: the sun's glow, the festoon bulbs, the riders' arms and lanyards, the signs' words, the sparks, the HUD.
+    var over=[],prj=function(p){return T.project(view,p[0],p[1],p[2]);},k3,hx,hy,pp,wob,la,e;
+    var sv=prj(at(cp,sun,500));
+    if(sv) over.push(["glow",sv[0],sv[1],120,sunCol,0.75-dusk*0.5],["circle",sv[0],sv[1],22,sunCol]);
+    if(dusk>0) for(i=max(0,floor((s0-10)/STEP));i<min(S.length,floor((s0+150)/STEP));i+=4) for(q=-1;q<=1;q+=2){pp=prj(P(S[i],q*2.5,1.3));if(pp) over.push(["glow",pp[0],pp[1],9,"#ffb347",0.5*dusk],["circle",pp[0],pp[1],1.6,"#fff4c8"]);}
     for(i=0;i<riders.length;i++){
-      var pp=prj(riders[i].p);
-      if(!pp||pp[2]>90) continue;
-      var k3=f/pp[2],hx=pp[0],hy=pp[1],hr=0.17*k3,skin=riders[i].skin;
-      over.push(["rect",hx-0.3*k3,hy+0.1*k3,0.6*k3,0.26*k3,riders[i].shirt,0.08*k3],["circle",hx,hy-0.02*k3,hr,skin],["rect",hx-0.07*k3,hy+0.17*k3,0.14*k3,0.11*k3,C.a2]);
-      if(hands>0.05){
-        var wob=sin(s.t*0.5+i)*0.12*hands,la=0.55*k3*hands,aw=max(1,0.09*k3);
-        over.push(["line",hx-0.28*k3,hy+0.1*k3,hx-(0.42+wob)*k3,hy+0.1*k3-la,skin,aw],["line",hx+0.28*k3,hy+0.1*k3,hx+(0.42-wob)*k3,hy+0.1*k3-la,skin,aw]);
-      }
+      pp=prj(riders[i].p);
+      if(!pp) continue;
+      k3=f/pp[2];hx=pp[0];hy=pp[1];
+      if(hands>0.05&&pp[2]<120){wob=sin(s.t*0.5+i)*0.12*hands;la=0.5*k3*hands;e=max(1,0.08*k3);over.push(["line",hx-0.26*k3,hy+0.12*k3,hx-(0.4+wob)*k3,hy+0.12*k3-la,riders[i].skin,e],["line",hx+0.26*k3,hy+0.12*k3,hx+(0.4-wob)*k3,hy+0.12*k3-la,riders[i].skin,e]);}
     }
-    for(i=max(0,floor((s0-6)/4));i*4<S.length&&S[i*4].s<s0+170;i++) for(q=-1;q<=1;q+=2){var lp=prj(P(S[i*4],q*2.5,1.3));if(lp){over.push(["circle",lp[0],lp[1],dusk>0?5:2,bulb]);}}
-    var panelText=(sg)=>{
-      var c=prj(sg.panel),kw=c?f/c[2]:0,wid=sg.w*kw,hei=sg.h*kw;
-      if(!c||c[2]>280||wid<8) return;
-      if(sg.logo) over.push(["image",sg.logo,c[0]-hei*1.3,c[1]-hei/2,hei*2.6,hei]);
+    for(i=0;i<signs.length;i++){
+      var sg=signs[i],c=prj(sg.panel),kw=c?fov/c[2]:0,wid=sg.w*kw,hei=sg.h*kw;
+      if(!c||wid<8) continue;
+      if(LOGO&&sg.words===NAME) over.push(["text",c[0],c[1]+hei*0.3,TAG,C.a1,hei*0.14,"center"]);
       else{var size=min(hei*(sg.small?0.42:0.5),wid*0.9/(0.56*sg.words.length));over.push(["text",c[0],c[1]-(sg.small?hei*0.14:0),sg.words,C.bg,size,"center"]);if(sg.small) over.push(["text",c[0],c[1]+hei*0.3,sg.small,C.a1,size*0.42,"center"]);}
-    };
-    signs.forEach(panelText);
-    for(i=0;i<texts.length;i++){
-      var tx=texts[i],bc=prj(tx.at);
-      if(!bc||bc[2]>220||up[1]<0.85||tx.facing[0]*dx+tx.facing[1]*dy+tx.facing[2]*dz>-0.55) continue;
-      var bk=f/bc[2],bw=tx.w*bk,bh=tx.h*bk;
-      if(tx.sp.logo) over.push(["image",tx.sp.logo,bc[0]-bh*0.78*tx.sp.ratio/2,bc[1]-bh*0.39,bh*0.78*tx.sp.ratio,bh*0.78]);
-      else over.push(["text",bc[0],bc[1]-bh*0.08,tx.sp.name,C.bg,max(4,min(bh*0.42,bw*0.84/(0.56*tx.sp.name.length))),"center"]);
-      over.push(["rect",bc[0]-bw/2,bc[1]+bh*0.36,bw,bh*0.12,C.a1]);
     }
-    for(i=0;i<labels.length;i++){
-      var lb=labels[i],gc2=prj(lb.at);
-      if(!gc2||gc2[2]>90) continue;
-      if(lb.v<0) over.push(["text",gc2[0],gc2[1],"Gate "+lb.n,"#ffffff",max(5,0.6*f/gc2[2]),"center"]);
-      else over.push(["text",gc2[0],gc2[1],lb.hit>0?"✓":lb.hit===0?"✗":String(lb.v),lb.v===0?"#ffb3b3":"#ffffff",max(5,0.75*f/gc2[2]),"center"]);
-    }
-    for(i=0;i<s.parts.length;i++){var pt=s.parts[i],pc4=prj(pt.p);if(pc4&&pc4[2]>3) over.push(["circle",pc4[0],pc4[1],min(5,max(0.6,pt.r*f/pc4[2]*0.1)),fade(pt.c,(pt.life-pt.age)/25)]);}
+    for(i=0;i<texts.length;i++){var tx=texts[i],bc=prj(tx.at);if(bc&&!tx.sp.logo) over.push(["text",bc[0],bc[1],tx.sp.name,C.bg,max(4,min(3.4*f/bc[2]*0.4,7*f/bc[2]*0.85/(0.56*tx.sp.name.length))),"center"]);}
+    for(i=0;i<s.parts.length;i++){var pt=s.parts[i],pc4=prj(pt.p);if(pc4) over.push(["circle",pc4[0],pc4[1],min(5,max(0.6,pt.r*20/pc4[2])),fade(pt.c,(pt.life-pt.age)/25)]);}
     for(i=0;i<s.pops.length;i++){var po=s.pops[i],pc5=prj(po.p);if(pc5) over.push(["text",pc5[0],pc5[1]-po.age*0.25,po.text,fade(po.c,(110-po.age)/50),po.size,"center"]);}
     if(s.holdOn>36) over.push(["rect",0,0,W,H,s.holdOn>46?"#ff3a2a40":"#ff3a2a18"]);
-    // 11. The HUD: speed, the multiplier, the next gate's lanes with where the train is leaning, boost and scream.
-    var bar=(x,y,w2,v,col,label)=>over.push(["rect",x,y,w2,9,"#0e112bd0",4],["rect",x+1,y+1,(w2-2)*clamp(v,0,1),7,col,3],["text",x+w2/2,y-7,label,"#ffffff",9,"center"]);
+    // The HUD: speed, the multiplier, the next gate's lanes with where the train is leaning, boost and scream.
+    function bar(x,y,w2,v,col,label){over.push(["rect",x,y,w2,9,"#0e112bd0",4],["rect",x+1,y+1,(w2-2)*clamp(v,0,1),7,col,3],["text",x+w2/2,y-7,label,"#ffffff",9,"center"]);}
     var ng=s.gates[s.gi],nx=W/2-78,nz=zone(s.s+30),mult=(1+0.25*min(s.combo,12))*(1+s.scream/100),mi=s.x<-0.34?0:s.x>0.34?2:1,mx=W/2+s.x*78;
     over.push(["rect",8,8,96,22,"#0e112bd0",6],["text",56,19,M.round(s.v*3.6)+" km/h","#ffffff",12,"center"]);
     over.push(["rect",W-128,8,120,22,"#0e112bd0",6],["text",W-68,19,"x"+(mult>=10?"10":mult.toFixed(1))+(s.combo?"  combo "+s.combo:""),s.combo?"#ffe680":"#ffffff",11,"center"]);
@@ -394,8 +396,18 @@ function game(ctx){
       for(i=0;i<SP.length;i++){var sx=50+i*sw+sw/2;if(SP[i].logo) over.push(["image",SP[i].logo,sx-16,py+178,32,32]);else over.push(["rect",sx-24,py+182,48,24,"#ffffff",4],["text",sx,py+194,SP[i].name.split(" ")[0],C.bg,7,"center"]);}
       over.push(["text",W/2,py+224,"Sponsors  -  press Hands up to continue","#c9d2e6",7,"center"]);
     }
-    out=out.concat(over);
-    return kit.fx?kit.fx.draw(s,out):out;
+    return[view].concat(over);
   }
-  return{width:W,height:H,controls:["left","right","up","a"],action:"Hands up",help:"Lean with left and right to line up a lane through each gate. Hold Hands up on drops to build the scream multiplier; let go before the sharp turns or lose it. Up boosts.",start:start,step:step,draw:draw};
+  // The game's own player, for "Watch a demo": it lines up the lane that pays most, screams through the drops with its
+  // hands down before the turns, and spends its boost on the straights.
+  function bot(s){
+    var g=s.gates[s.gi],want={},lane=1,k,z=zone(s.s+3)||zone(s.s);
+    if(g) for(k=0;k<3;k++) if(g.w[k]>g.w[lane]) lane=k;
+    var x=lane-1;
+    if(abs(s.x-x*0.7)>0.08&&!(zone(s.s+24)===2&&s.holdOn)){want.left=s.x>x*0.7;want.right=s.x<x*0.7;}
+    want.a=z===1;
+    want.up=s.boost>55&&z===0;
+    return want;
+  }
+  return{width:W,height:H,controls:["left","right","up","a"],action:"Hands up",help:"Lean with left and right to line up a lane through each gate. Hold Hands up on drops to build the scream multiplier; let go before the sharp turns or lose it. Up boosts.",start:start,step:step,draw:draw,bot:bot};
 }
