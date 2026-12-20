@@ -97,7 +97,7 @@ http(async (req, res) => {
       const layout = url.searchParams.get("layout");
       const g = found && { ...found, ...(theme && b.themes.some((t) => t.id === theme) ? { theme } : {}), ...(layout && b.layouts.some((l) => l.id === layout) ? { layout } : {}) };
       const view = url.searchParams.get("view") === "play" ? "play" : "detail", branded = url.searchParams.get("brand") === "demo";
-      const html = cardHtml(b, { host: "web", games: g ? [g] : undefined, single: Boolean(g), start: g ? { view, game: g.id, ...(view === "play" && url.searchParams.get("demo") === "1" ? { demo: true } : {}) } : null, mode: url.searchParams.get("mode") === "light" ? "light" : "dark", siteName: "Games (local)", siteUrl: "", siteTheme: g?.theme, brand: demo ? DEMO_BRAND : undefined, brandImages: demo ? DEMO_IMAGES : undefined });
+      const html = cardHtml(b, { host: "web", games: g ? [g] : undefined, single: Boolean(g), start: g ? { view, game: g.id, ...(view === "play" && url.searchParams.get("demo") === "1" ? { demo: true } : {}) } : null, mode: url.searchParams.get("mode") === "light" ? "light" : "dark", siteName: "Games (local)", siteUrl: "", siteTheme: g?.theme, brand: branded ? DEMO_BRAND : undefined, brandImages: branded ? DEMO_IMAGES : undefined });
       return send(res, 200, html, "text/html; charset=utf-8");
     }
     if (req.method === "POST" && (url.pathname === "/mcp" || url.pathname.startsWith("/plugin/"))) {
