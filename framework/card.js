@@ -276,6 +276,7 @@ export function crashTarget(crash, commit) {
  * The card's HTML. Options: games (a subset of the bundle's, for a standalone plug-in), single (one game, no
  * directory), host ("chat" or "web"), mode (the web's light or dark), start ({ view, game }), siteName, siteUrl, plugins,
  * crash ({ url, test }: where the card reports its own errors; see crashTarget).
+ * brand and brandImages ({ name: data: address }): whose game it is, handed to the player as ctx.brand (framework/README.md).
  */
 export function cardHtml(bundle, opts = {}) {
   const data = cardData(bundle, opts);
@@ -289,6 +290,9 @@ export function cardHtml(bundle, opts = {}) {
       return (typeof g.data === "string" && g.data ? `GAME_DATA[${json(g.id)}] = ${json(g.data)};\n` : "") + (Object.keys(pics).length ? `GAME_IMAGES[${json(g.id)}] = ${json(pics)};\n` : "");
     })
     .join("");
+  // Whose game it is: plain data beside the code, and the host's pictures as data: addresses like the game's own.
+  const brandJs = opts.brand && typeof opts.brand === "object" ? `var GAME_BRAND = ${json(opts.brand)};\n` : "";
+  const brandPics = Object.fromEntries(Object.entries(opts.brandImages ?? {}).filter(([n, v]) => /^[a-z0-9-]{1,32}$/.test(n) && PICTURE.test(v)));
   const f = bundle.framework;
   const csp = opts.host === "web" ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">` : "";
   return `<!doctype html>
@@ -316,6 +320,7 @@ var CARD = ${json(data)};
 var GAMES = {};
 var GAME_DATA = {};
 var GAME_IMAGES = {};
+${brandJs}var GAME_BRAND_IMAGES = ${json(brandPics)};
 var LAYOUTS = {};
 ${code}
 ${assets}

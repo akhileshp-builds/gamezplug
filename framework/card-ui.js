@@ -103,6 +103,14 @@
   var sentHeight = 0;
   function tellHeight() {
     var h = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    // In full screen in ChatGPT the frame is the screen and the card scrolls inside it, so the card does not tell its whole
+    // height (a host that sized the full screen to it left the card nothing to scroll). It tells the height ChatGPT
+    // allows, where ChatGPT says it, and its own height again once it is back in the chat.
+    if (window.openai && window.openai.displayMode === "fullscreen") {
+      var max = Number(window.openai.maxHeight);
+      if (!(max > 0)) return;
+      h = Math.round(max);
+    }
     if (h > 0 && h !== sentHeight) {
       sentHeight = h;
       if (mcp) post({ method: "ui/notifications/size-changed", params: { height: h } });
@@ -155,14 +163,22 @@
       var ws = window.openai && window.openai.widgetState;
       if (ws && ws.best) state.best = ws.best;
       if (ws && ws.saves && typeof ws.saves === "object") state.saves = ws.saves;
+      // A card that had already opened in full screen, or was closed, is never asked again (below).
+      if (ws && ws.phone) state.phone = ws.phone === "asked" ? "asked" : "left";
     } catch (e) {
       /* none kept */
     }
   }
+  // What the card keeps in the host's widget state: the best scores, the games' saves and the full screen on a phone.
+  function kept() {
+    var k = { best: state.best, saves: state.saves };
+    if (state.phone) k.phone = state.phone;
+    return k;
+  }
   function saveBest(id, score) {
     state.best[id] = score;
     try {
-      if (window.openai && window.openai.setWidgetState) quiet(window.openai.setWidgetState({ best: state.best, saves: state.saves }));
+      if (window.openai && window.openai.setWidgetState) quiet(window.openai.setWidgetState(kept()));
     } catch (e) {
       /* not kept */
     }
@@ -182,7 +198,7 @@
   function saveSave(id, data) {
     state.saves[id] = data;
     try {
-      if (window.openai && window.openai.setWidgetState) return quiet(window.openai.setWidgetState({ best: state.best, saves: state.saves }));
+      if (window.openai && window.openai.setWidgetState) return quiet(window.openai.setWidgetState(kept()));
       window.localStorage.setItem(SAVE_KEY + id, JSON.stringify(data));
     } catch (e) {
       /* not kept */
@@ -420,7 +436,8 @@
         root: app.querySelector(".playwrap"),
         factory: GAMES[g.id],
         data: typeof GAME_DATA !== "undefined" && typeof GAME_DATA[g.id] === "string" ? GAME_DATA[g.id] : "",
-        images: typeof GAME_IMAGES !== "undefined" && GAME_IMAGES[g.id] ? GAME_IMAGES[g.id] : null,
+        images: typeof GAME_IMAGES !== "undefined" && GAME_IMAGES[g.id] ? Object.assign({}, GAME_IMAGES[g.id], typeof GAME_BRAND_IMAGES !== "undefined" ? GAME_BRAND_IMAGES : null) : (typeof GAME_BRAND_IMAGES !== "undefined" ? GAME_BRAND_IMAGES : null),
+        brand: typeof GAME_BRAND !== "undefined" ? GAME_BRAND : null,
         name: g.name,
         mode: theme(),
         best: state.best[g.id],
@@ -522,6 +539,57 @@
     }, 120);
   });
 
+  // ---- Full screen on a phone ----
+  // On a phone in ChatGPT the card asks to open in full screen, where a game has the whole screen and ChatGPT keeps its
+  // own message box over the card. Asked once, when the card is first drawn; where ChatGPT does not open it by itself,
+  // the player's first tap asks again. state.phone is kept with the card, so a card in a chat that is opened again
+  // stays where it is: "asked", "open", or "left" (the player closed it, and is never asked again). ChatGPT decides;
+  // a refusal changes nothing. ChatGPT alone: Claude and the website keep the card as it is.
+  function onPhone() {
+    var d = window.openai && window.openai.userAgent && window.openai.userAgent.device;
+    var t = d && d.type;
+    // The device's own screen decides too: a phone's shorter side is under 600 px whatever the app reports as its device
+    // (in ChatGPT's Android app the card did not take itself for a phone).
+    var s = Math.min(Number(screen.width) || 0, Number(screen.height) || 0);
+    if (t === "mobile" || (s > 0 && s < 600)) return true;
+    if (t === "desktop" || t === "tablet") return false;
+    return window.innerWidth < 640;
+  }
+  function keep() {
+    try {
+      if (window.openai && window.openai.setWidgetState) quiet(window.openai.setWidgetState(kept()));
+    } catch (e) {
+      /* not kept */
+    }
+  }
+  function phoneMode(mode) {
+    if (!window.openai || !onPhone()) return;
+    var next = mode === "fullscreen" ? "open" : state.phone === "open" ? "left" : state.phone;
+    if (next !== state.phone) {
+      state.phone = next;
+      keep();
+    }
+  }
+  function phoneFull(tapped) {
+    var h = window.openai;
+    if (!h || !h.requestDisplayMode || D.host === "web" || !onPhone()) return;
+    if (h.displayMode === "fullscreen") return phoneMode("fullscreen");
+    if (state.phone === "open" || state.phone === "left" || (state.phone === "asked" && !tapped)) return;
+    state.phone = "asked";
+    keep();
+    try {
+      var p = h.requestDisplayMode({ mode: "fullscreen" });
+      if (p && p.then) p.then(function (x) { if (x && x.mode === "fullscreen") phoneMode("fullscreen"); }, function () {});
+    } catch (e) {
+      /* the host decides */
+    }
+  }
+  // The first tap, before its own action runs. A link keeps its own behaviour, and a search box keeps its focus.
+  document.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest && e.target.closest("button,[data-play],[data-open]");
+    if (b && !b.hasAttribute("data-href")) phoneFull(true);
+  }, { capture: true, passive: true });
+
   // ---- Start ----
   if (D.start) receive(D.start);
   if (window.openai) {
@@ -529,6 +597,11 @@
     receive(window.openai.toolOutput);
     window.addEventListener("openai:set_globals", function (e) {
       var gl = (e && e.detail && e.detail.globals) || {};
+      if (gl.displayMode) {
+        phoneMode(gl.displayMode);
+        // The frame changed: in full screen the height ChatGPT allows, back in the chat the card's own.
+        setTimeout(tellHeight, 0);
+      }
       if (gl.toolOutput) receive(gl.toolOutput);
       else if ("theme" in gl && state.view !== "play") render();
     }, { passive: true });
@@ -558,6 +631,7 @@
     else post({ id: m.id, error: { code: -32601, message: "Method not found" } });
   });
   render();
+  phoneFull();
   if (!window.openai && D.host !== "web" && window.parent !== window) {
     request("ui/initialize", { appInfo: { name: D.site.name + " card", version: "1.0.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" }).then(function (init) {
       mcp = mcpHost(init);
