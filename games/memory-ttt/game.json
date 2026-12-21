@@ -1,9 +1,9 @@
 {
   "$schema": "../../framework/game.schema.json",
   "id": "memory-ttt",
-  "name": "Veil Grid",
-  "summary": "Three-level memory board game with brief peeks, hidden '?' marks, 3 lives, and smart AI.",
-  "description": "A single-player Memory Tic-Tac-Toe board game across 3 levels (3x3 first-to-3, 3x6 most-runs, and 3x9 four-in-a-row most-runs) with 3 lives and best-score updates on clearing all 3 levels. Playable with mouse, touch or keyboard. Adapted from the FCAI-CU CS213 course project board game suite, built on Dr. Mohamed El-Ramly's bgf framework. Credit to the project team members and to Dr. El-Ramly.",
+  "name": "Memory Tic-Tac-Toe",
+  "summary": "Tic-tac-toe from memory: marks turn into ?, so remember which are yours. 3 levels, 3 lives, smart AI.",
+  "description": "A single-player Memory Tic-Tac-Toe board game across 3 levels (3x3 first-to-3, 3x6 most-runs, and 3x9 four-in-a-row most-runs) with 3 lives shown as three dots above the board inside the canvas. Every mark is shown for about a second and then turns into a ?, so you have to remember where everything is. At the end of a round the full board is revealed and the scoring lines are outlined. Playable with mouse, touch or keyboard. Adapted from the FCAI-CU CS213 course project board game suite, built on Dr. Mohamed El-Ramly's bgf framework. Credit to the project team members and to Dr. El-Ramly.",
   "category": "card-and-board",
   "tags": [
     "memory",
@@ -17,11 +17,11 @@
     "name": "Shahd Sadek",
     "github": "bravotchy"
   },
-  "version": "1.0.3",
+  "version": "1.1.3",
   "license": "MIT",
   "players": 1,
   "instructions": {
-    "goal": "Use the brief peek window and memory to outscore the AI across 3 levels without losing all 3 lives.",
+    "goal": "Marks turn into ? after a moment. Remember where yours and the AI's are, and outscore the AI across 3 levels without losing all 3 lives.",
     "controls": [
       {
         "keys": "Click or tap a square",
@@ -32,17 +32,16 @@
         "does": "Select a square and place a mark"
       },
       {
-        "keys": "Show Board button",
-        "does": "Inspect the revealed board after a round"
-      },
-      {
         "keys": "Next button or Place",
-        "does": "Advance to the next round"
+        "does": "Continue after a round"
       }
     ],
     "tips": [
-      "Watch the short peek at the start of each round, then track both your marks and AI placements.",
-      "In Levels 2 and 3, aim for multi-run lines across the full board before it fills."
+      "Each new mark stays visible for about a second. Watch the AI's move before it turns into a ?.",
+      "Your 3 lives are drawn as dots above the board inside the game frame.",
+      "Level 1 is first to 3 in a row. In Levels 2 and 3 the player with the most runs wins.",
+      "Block the AI's runs as well as building your own: the whole board fills up.",
+      "At the end of a round the board is revealed and the scoring lines are outlined."
     ]
   },
   "theme": "overclock",

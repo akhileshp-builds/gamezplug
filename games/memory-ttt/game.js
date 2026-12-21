@@ -2,29 +2,47 @@ function game(ctx) {
   var kit = ctx.kit, S = kit.shape;
   var W = 360, H = 400;
   var BIG = 1000000;
-  var PAL = {
+  // Changed: read ctx.mode to switch between light and dark palettes instead of hardcoding dark only.
+  var isLight = ctx && ctx.mode === "light";
+  var PAL = isLight ? {
+    bg: "#f5f7fc",
+    panelAlt: "#dfe7f7",
+    border: "#2f5d9f",
+    text: "#182238",
+    muted: "#4a5c7a",
+    p1: "#c92a76",
+    p2: "#5a46d6",
+    accent: "#b85d19",
+    tile: "#dce6f8",
+    tileHi: "#c2d4f5",
+    tint1: "#f7cfe2",
+    tint2: "#dcd6fc",
+    tintBoth: "#ead5f7"
+  } : {
     bg: "#0e1528",
-    panel: "#182442",
     panelAlt: "#263561",
     border: "#8bb8e8",
     text: "#f9f1e8",
-    muted: "#b8c7e0",
-    p1: "#e85d9f",
-    p2: "#9b87f5",
+    muted: "#c4d2ea",
+    p1: "#ff7ab8",
+    p2: "#c1b4ff",
     accent: "#ffe1c5",
-    tile: "#141f3a",
-    tileHi: "#22325c"
+    tile: "#2f4a82",
+    tileHi: "#4f73c0",
+    tint1: "#6a2f66",
+    tint2: "#4a3f95",
+    tintBoth: "#6f4f8f"
   };
 
+  // Changed: tuned showTicks (~0.8-1.2s visibility) and balanced Level 3 (depth 5, cand 12, blunder 5).
   var LEVEL_CFG = [
-    { level: 1, cols: 3, rows: 3, winLen: 3, mode: "first", aiName: "Easy", peekTicks: 28, mult: 1.0, label: "L1 3x3" },
-    { level: 2, cols: 3, rows: 6, winLen: 3, mode: "majority", aiName: "Medium", peekTicks: 18, mult: 1.5, label: "L2 3x6" },
-    { level: 3, cols: 3, rows: 9, winLen: 4, mode: "majority", aiName: "Hard", peekTicks: 10, mult: 2.0, label: "L3 3x9" }
+    { level: 1, cols: 3, rows: 3, winLen: 3, mode: "first", aiName: "Easy", showTicks: 72, mult: 1.0, label: "3x3", depth: 0, cand: 0, blunder: 0 },
+    { level: 2, cols: 3, rows: 6, winLen: 3, mode: "majority", aiName: "Medium", showTicks: 60, mult: 1.5, label: "3x6", depth: 3, cand: 10, blunder: 12 },
+    { level: 3, cols: 3, rows: 9, winLen: 4, mode: "majority", aiName: "Hard", showTicks: 44, mult: 2.0, label: "3x9", depth: 5, cand: 12, blunder: 5 }
   ];
 
-  var BOARD_RECT = { x: 46, y: 84, w: 268, h: 228 };
-  var SHOW_BOARD_BOX = { x: 44, y: 342, w: 128, h: 40 };
-  var NEXT_BOX = { x: 188, y: 342, w: 128, h: 40 };
+  var BOARD_RECT = { x: 46, y: 26, w: 268, h: 252 };
+  var NEXT_BOX = { x: 70, y: 346, w: 220, h: 38 };
 
   var CONFETTI = [
     { x: 30, y: 24, dx: 1, dy: 1, w: 4, h: 3, c: PAL.p1 },
@@ -101,140 +119,45 @@ function game(ctx) {
     return lines;
   }
 
+  function buildWeights(winLen) {
+    var w = [0], x = 1;
+    for (var k = 1; k <= winLen; k++) { w.push(x); x *= 5; }
+    return w;
+  }
+
   function setupFor(level) {
     var cfg = cfgFor(level);
     if (!cache[cfg.level]) {
       cache[cfg.level] = {
         boxes: makeBoxes(cfg),
-        lines: buildLines(cfg.cols, cfg.rows, cfg.winLen)
+        lines: buildLines(cfg.cols, cfg.rows, cfg.winLen),
+        w: buildWeights(cfg.winLen)
       };
     }
     return cache[cfg.level];
   }
 
-  function countRunsInBoard(board, cols, rows, winLen, symbol) {
-    var count = 0;
-    for (var r = 0; r < rows; r++) {
-      for (var c = 0; c < cols; c++) {
-        if (board[r * cols + c] !== symbol) continue;
-        if (c + winLen - 1 < cols) {
-          var okH = true;
-          for (var k = 1; k < winLen; k++) if (board[r * cols + (c + k)] !== symbol) { okH = false; break; }
-          if (okH) count++;
-        }
-        if (r + winLen - 1 < rows) {
-          var okV = true;
-          for (var k2 = 1; k2 < winLen; k2++) if (board[(r + k2) * cols + c] !== symbol) { okV = false; break; }
-          if (okV) count++;
-        }
-        if (r + winLen - 1 < rows && c + winLen - 1 < cols) {
-          var okD1 = true;
-          for (var k3 = 1; k3 < winLen; k3++) if (board[(r + k3) * cols + (c + k3)] !== symbol) { okD1 = false; break; }
-          if (okD1) count++;
-        }
-        if (r + winLen - 1 < rows && c - (winLen - 1) >= 0) {
-          var okD2 = true;
-          for (var k4 = 1; k4 < winLen; k4++) if (board[(r + k4) * cols + (c - k4)] !== symbol) { okD2 = false; break; }
-          if (okD2) count++;
-        }
-      }
-    }
-    return count;
-  }
-
-  function countFilledMoves(board) {
+  function countRuns(board, lines, sym) {
     var n = 0;
-    for (var i = 0; i < board.length; i++) if (board[i] !== 0) n++;
+    for (var i = 0; i < lines.length; i++) {
+      var l = lines[i], ok = true;
+      for (var k = 0; k < l.length; k++) if (board[l[k]] !== sym) { ok = false; break; }
+      if (ok) n++;
+    }
     return n;
   }
 
-  function evaluateFiveByFiveStyle(board, cfg, aiSym) {
-    var oppSym = aiSym === 2 ? 1 : 2;
-    var score = (countRunsInBoard(board, cfg.cols, cfg.rows, cfg.winLen, aiSym) - countRunsInBoard(board, cfg.cols, cfg.rows, cfg.winLen, oppSym)) * 10;
-    var midR = Math.floor(cfg.rows / 2), midC = Math.floor(cfg.cols / 2);
-    var centerCell = board[midR * cfg.cols + midC];
-    if (centerCell === aiSym) score += 2;
-    else if (centerCell === oppSym) score -= 2;
-    return score;
-  }
-
-  function orderCandidateMoves(board, cfg, limit) {
-    var moves = [], midR = Math.floor(cfg.rows / 2), midC = Math.floor(cfg.cols / 2);
-    for (var i = 0; i < board.length; i++) {
-      if (board[i] !== 0) continue;
-      var r = Math.floor(i / cfg.cols), c = i % cfg.cols;
-      moves.push({ idx: i, dist: Math.abs(r - midR) + Math.abs(c - midC) });
-    }
-    moves.sort(function (a, b) { return a.dist - b.dist || a.idx - b.idx; });
-    if (limit && moves.length > limit) moves.length = limit;
-    return moves.map(function (m) { return m.idx; });
-  }
-
-  function minimaxFiveByFive(board, cfg, depth, alpha, beta, isMax, aiSym) {
-    var oppSym = aiSym === 2 ? 1 : 2;
-    if (depth <= 0 || countFilledMoves(board) >= board.length) return evaluateFiveByFiveStyle(board, cfg, aiSym);
-    var moves = orderCandidateMoves(board, cfg, cfg.level === 2 ? 10 : 8);
-    if (!moves.length) return evaluateFiveByFiveStyle(board, cfg, aiSym);
-    if (isMax) {
-      var bestMax = -BIG;
-      for (var i = 0; i < moves.length; i++) {
-        var idx = moves[i];
-        board[idx] = aiSym;
-        var val = minimaxFiveByFive(board, cfg, depth - 1, alpha, beta, false, aiSym);
-        board[idx] = 0;
-        if (val > bestMax) bestMax = val;
-        if (bestMax > alpha) alpha = bestMax;
-        if (beta <= alpha) break;
-      }
-      return bestMax;
-    }
-    var bestMin = BIG;
-    for (var j = 0; j < moves.length; j++) {
-      var idx2 = moves[j];
-      board[idx2] = oppSym;
-      var val2 = minimaxFiveByFive(board, cfg, depth - 1, alpha, beta, true, aiSym);
-      board[idx2] = 0;
-      if (val2 < bestMin) bestMin = val2;
-      if (bestMin < beta) beta = bestMin;
-      if (beta <= alpha) break;
-    }
-    return bestMin;
-  }
-
-  function chooseLevel2Or3Move(board, cfg, rand) {
-    var aiSym = 2;
-    var moves = orderCandidateMoves(board, cfg, cfg.level === 2 ? 12 : 9);
-    if (!moves.length) return -1;
-    var filled = countFilledMoves(board);
-    var searchDepth = cfg.level === 2 ? (filled < 10 ? 2 : 3) : (filled < 16 ? 2 : 3);
-    var bestScore = -BIG, bestMoves = [];
-    for (var i = 0; i < moves.length; i++) {
-      var idx = moves[i];
-      board[idx] = aiSym;
-      var score = minimaxFiveByFive(board, cfg, searchDepth - 1, -BIG, BIG, false, aiSym);
-      board[idx] = 0;
-      if (score > bestScore) { bestScore = score; bestMoves = [idx]; }
-      else if (score === bestScore) bestMoves.push(idx);
-    }
-    return bestMoves.length ? bestMoves[randInt(rand, 0, bestMoves.length - 1)] : moves[0];
-  }
-
-  function resolveLevel2Or3Outcome(board, cfg) {
-    if (countFilledMoves(board) < board.length) return { done: false, winner: 0, p1Lines: 0, p2Lines: 0 };
-    var p1Runs = countRunsInBoard(board, cfg.cols, cfg.rows, cfg.winLen, 1);
-    var p2Runs = countRunsInBoard(board, cfg.cols, cfg.rows, cfg.winLen, 2);
-    return { done: true, winner: p1Runs > p2Runs ? 1 : (p2Runs > p1Runs ? 2 : 0), p1Lines: p1Runs, p2Lines: p2Runs };
-  }
-
-  function firstWinner(b, lines) {
-    for (var i = 0; i < lines.length; i++) {
-      var l = lines[i], first = b[l[0]];
-      if (!first) continue;
+  function markRuns(board, lines) {
+    var hl = [];
+    for (var i = 0; i < board.length; i++) hl.push(0);
+    for (var j = 0; j < lines.length; j++) {
+      var l = lines[j], v = board[l[0]];
+      if (!v) continue;
       var ok = true;
-      for (var k = 1; k < l.length; k++) if (b[l[k]] !== first) { ok = false; break; }
-      if (ok) return first;
+      for (var k = 1; k < l.length; k++) if (board[l[k]] !== v) { ok = false; break; }
+      if (ok) for (var m = 0; m < l.length; m++) hl[l[m]] |= v;
     }
-    return 0;
+    return hl;
   }
 
   function isFull(b) {
@@ -246,6 +169,130 @@ function game(ctx) {
     var out = [];
     for (var i = 0; i < b.length; i++) if (!b[i]) out.push(i);
     return out;
+  }
+
+  // Changed: score tactical/blocking threats before distance-to-center ordering.
+  function orderCandidateMoves(board, cfg, limit) {
+    var setup = setupFor(cfg.level);
+    var lines = setup.lines;
+    var threat = [];
+    for (var t = 0; t < board.length; t++) threat.push(0);
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i], ai = 0, opp = 0, empty = -1;
+      for (var k = 0; k < line.length; k++) {
+        var idx = line[k];
+        if (board[idx] === 2) ai++;
+        else if (board[idx] === 1) opp++;
+        else empty = idx;
+      }
+      if (empty >= 0) {
+        if (ai === cfg.winLen - 1 && opp === 0) threat[empty] += 4;
+        else if (opp === cfg.winLen - 1 && ai === 0) threat[empty] += 3;
+        else if (ai === cfg.winLen - 2 && opp === 0) threat[empty] += 1;
+        else if (opp === cfg.winLen - 2 && ai === 0) threat[empty] += 1;
+      }
+    }
+
+    var moves = [], midR = Math.floor(cfg.rows / 2), midC = Math.floor(cfg.cols / 2);
+    for (var m = 0; m < board.length; m++) {
+      if (board[m] !== 0) continue;
+      var r = Math.floor(m / cfg.cols), c = m % cfg.cols;
+      moves.push({ idx: m, threat: threat[m], dist: Math.abs(r - midR) + Math.abs(c - midC) });
+    }
+    moves.sort(function (a, b) { return b.threat - a.threat || a.dist - b.dist || a.idx - b.idx; });
+    if (limit && moves.length > limit) moves.length = limit;
+    return moves.map(function (item) { return item.idx; });
+  }
+
+  // Changed: add a small bonus for intersections shared by multiple open lines.
+  function scorePosition(board, lines, w) {
+    var score = 0;
+    var aiLines = [], oppLines = [];
+    for (var i = 0; i < board.length; i++) { aiLines.push(0); oppLines.push(0); }
+
+    for (var j = 0; j < lines.length; j++) {
+      var l = lines[j], a = 0, o = 0;
+      for (var k = 0; k < l.length; k++) {
+        var v = board[l[k]];
+        if (v === 2) a++;
+        else if (v === 1) o++;
+      }
+      if (o === 0 && a > 0) {
+        score += w[a];
+        for (var m = 0; m < l.length; m++) aiLines[l[m]]++;
+      } else if (a === 0 && o > 0) {
+        score -= w[o];
+        for (var n = 0; n < l.length; n++) oppLines[l[n]]++;
+      }
+    }
+
+    for (var p = 0; p < board.length; p++) {
+      if (aiLines[p] > 1) score += (aiLines[p] - 1) * 2;
+      if (oppLines[p] > 1) score -= (oppLines[p] - 1) * 2;
+    }
+    return score;
+  }
+
+  function minimax(board, cfg, setup, depth, alpha, beta, isMax) {
+    if (depth <= 0 || isFull(board)) return scorePosition(board, setup.lines, setup.w);
+    var moves = orderCandidateMoves(board, cfg, cfg.cand);
+    if (!moves.length) return scorePosition(board, setup.lines, setup.w);
+    var i, idx, val;
+    if (isMax) {
+      var bestMax = -BIG;
+      for (i = 0; i < moves.length; i++) {
+        idx = moves[i];
+        board[idx] = 2;
+        val = minimax(board, cfg, setup, depth - 1, alpha, beta, false);
+        board[idx] = 0;
+        if (val > bestMax) bestMax = val;
+        if (bestMax > alpha) alpha = bestMax;
+        if (beta <= alpha) break;
+      }
+      return bestMax;
+    }
+    var bestMin = BIG;
+    for (i = 0; i < moves.length; i++) {
+      idx = moves[i];
+      board[idx] = 1;
+      val = minimax(board, cfg, setup, depth - 1, alpha, beta, true);
+      board[idx] = 0;
+      if (val < bestMin) bestMin = val;
+      if (bestMin < beta) beta = bestMin;
+      if (beta <= alpha) break;
+    }
+    return bestMin;
+  }
+
+  function chooseSearchMove(board, cfg, setup, rand) {
+    var all = validMoves(board);
+    if (!all.length) return -1;
+    if (cfg.blunder && randInt(rand, 0, 99) < cfg.blunder) {
+      return all[randInt(rand, 0, all.length - 1)];
+    }
+    var moves = orderCandidateMoves(board, cfg, 0);
+    var bestScore = -BIG, bestMoves = [];
+    for (var i = 0; i < moves.length; i++) {
+      var idx = moves[i];
+      board[idx] = 2;
+      var score = minimax(board, cfg, setup, cfg.depth - 1, -BIG, BIG, false);
+      board[idx] = 0;
+      if (score > bestScore) { bestScore = score; bestMoves = [idx]; }
+      else if (score === bestScore) bestMoves.push(idx);
+    }
+    return bestMoves.length ? bestMoves[randInt(rand, 0, bestMoves.length - 1)] : moves[0];
+  }
+
+  function firstWinner(b, lines) {
+    for (var i = 0; i < lines.length; i++) {
+      var l = lines[i], first = b[l[0]];
+      if (!first) continue;
+      var ok = true;
+      for (var k = 1; k < l.length; k++) if (b[l[k]] !== first) { ok = false; break; }
+      if (ok) return first;
+    }
+    return 0;
   }
 
   function findImmediateMove(b, lines, who) {
@@ -260,27 +307,29 @@ function game(ctx) {
     return -1;
   }
 
-  function evaluateRoundOutcome(b, cfg, lines) {
+  function roundOutcome(b, cfg, lines) {
     if (cfg.mode === "first") {
       var fw = firstWinner(b, lines);
       if (fw > 0) return { done: true, winner: fw, p1Lines: fw === 1 ? 1 : 0, p2Lines: fw === 2 ? 1 : 0 };
       if (isFull(b)) return { done: true, winner: 0, p1Lines: 0, p2Lines: 0 };
       return { done: false, winner: 0, p1Lines: 0, p2Lines: 0 };
     }
-    return resolveLevel2Or3Outcome(b, cfg);
+    if (!isFull(b)) return { done: false, winner: 0, p1Lines: 0, p2Lines: 0 };
+    var p1 = countRuns(b, lines, 1), p2 = countRuns(b, lines, 2);
+    return { done: true, winner: p1 > p2 ? 1 : (p2 > p1 ? 2 : 0), p1Lines: p1, p2Lines: p2 };
   }
 
-  function chooseAiMove(board, cfg, lines, rand) {
+  function chooseAiMove(board, cfg, setup, rand) {
     var moves = validMoves(board);
     if (!moves.length) return -1;
     if (cfg.mode === "first") {
-      var winMove = findImmediateMove(board.slice(), lines, 2);
-      var blockMove = findImmediateMove(board.slice(), lines, 1);
+      var winMove = findImmediateMove(board.slice(), setup.lines, 2);
+      var blockMove = findImmediateMove(board.slice(), setup.lines, 1);
       if (winMove >= 0 && randInt(rand, 0, 99) < 70) return winMove;
       if (blockMove >= 0 && randInt(rand, 0, 99) < 35) return blockMove;
       return moves[randInt(rand, 0, moves.length - 1)];
     }
-    return chooseLevel2Or3Move(board.slice(), cfg, rand);
+    return chooseSearchMove(board.slice(), cfg, setup, rand);
   }
 
   function perimeterPoint(rect, dist) {
@@ -297,119 +346,135 @@ function game(ctx) {
     return { x: x, y: y + h - d };
   }
 
-  function playKitCue(s, cue, pitch) {
+  function playKitCue(s, cue) {
     if (typeof kit.sfx !== "function") return;
-    if (pitch !== undefined) kit.sfx(s, cue, { pitch: pitch });
-    else kit.sfx(s, cue);
+    kit.sfx(s, cue);
   }
 
-  function emitCue(s, cue, pitch) {
+  function emitCue(s, cue) {
     s.cue = cue;
     s.cueSeq = (s.cueSeq || 0) + 1;
-    playKitCue(s, cue, pitch);
-  }
-
-  function syncHudState(s) {
-    s.bestScore = s.best;
-    s.livesLeft = s.lives;
-    s.hud = { lives: s.lives, best: s.best, score: s.score, level: s.level };
-    s.save = { best: s.best, bestScore: s.best };
+    playKitCue(s, cue);
   }
 
   function freshRound(s) {
     var cfg = cfgFor(s.level);
     var total = cfg.cols * cfg.rows;
     s.board = [];
-    for (var i = 0; i < total; i++) s.board.push(0);
+    s.shown = [];
+    for (var i = 0; i < total; i++) { s.board.push(0); s.shown.push(0); }
+    s.hl = [];
     s.turn = 1;
     s.wait = 0;
     s.phase = "play";
-    s.peekTicks = cfg.peekTicks;
-    s.showBoard = false;
     s.bannerTitle = "";
     s.bannerSub = "";
     s.bannerDetail = "";
     s.roundWinner = 0;
-    s.cycleComplete = false;
-    s.outOfLives = false;
+    s.endGame = false;
+    s.cleared = false;
     s.cue = null;
     s.inputLock = 4;
     s.pick = Math.floor(total / 2);
-    s.status = "Your turn (Peek!)";
-    syncHudState(s);
+    s.status = "Your turn";
   }
 
-  function pointerClick(input) {
+  // Changed: mark each newly placed tile as visible for cfg.showTicks frames.
+  function placeMark(s, idx, who, cfg) {
+    var b = s.board.slice();
+    var sh = s.shown.slice();
+    b[idx] = who;
+    sh[idx] = cfg.showTicks;
+    s.board = b;
+    s.shown = sh;
+  }
+
+  // Changed: decrement per-tile visibility timers each frame so marks fade to "?".
+  function fadeMarks(s) {
+    var sh = s.shown.slice();
+    for (var i = 0; i < sh.length; i++) if (sh[i] > 0) sh[i]--;
+    s.shown = sh;
+  }
+
+  function keyHit(input, name) {
+    var h = input && input.hit;
+    return !!(h && h[name]);
+  }
+
+  function pointerHit(input) {
     var p = input && input.pointer;
-    if (!p) return false;
-    return !!(input.tap || p.pressed || p.down || p.click || p.justPressed || p.type === "down" || p.type === "click");
+    return !!(p && p.hit && typeof p.x === "number" && typeof p.y === "number");
   }
 
-  function keyPress(input) {
-    return !!(input && (input.a || input.action));
+  function inBox(x, y, r) {
+    return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
   }
 
-  function hitBox(input, r) {
-    if (!pointerClick(input)) return false;
-    var px = input.pointer.x, py = input.pointer.y;
-    if (typeof px !== "number" || typeof py !== "number") return false;
-    return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+  function tallyText(cfg, outcome, fallback) {
+    if (cfg.mode === "majority") return "Lines: You " + outcome.p1Lines + " - Kit " + outcome.p2Lines + " (outlined)";
+    return fallback;
   }
 
   function finishRoundIfOver(s, cfg, lines) {
-    var outcome = evaluateRoundOutcome(s.board, cfg, lines);
+    var outcome = roundOutcome(s.board, cfg, lines);
     if (!outcome.done) return false;
 
     var who = outcome.winner;
     s.phase = "round_over";
-    s.showBoard = false;
     s.roundWinner = who;
-    s.cycleComplete = false;
-    s.outOfLives = false;
-    s.inputLock = 8;
+    s.endGame = false;
+    s.cleared = false;
+    s.inputLock = 10;
+    // Changed: compute highlighted scoring lines for the round-over board view.
+    s.hl = markRuns(s.board, lines);
 
     if (who === 1) {
       var pts = Math.round(100 * cfg.mult);
       s.score += pts;
       s.wins++;
       if (s.level >= 3) {
-        s.cycleComplete = true;
-        if (s.score > s.best) s.best = s.score;
-        emitCue(s, "cycle_clear", 1.25);
+        s.endGame = true;
+        s.cleared = true;
+        // Changed: use valid kit SFX cue ("win").
+        emitCue(s, "win");
         s.bannerTitle = "ALL 3 LEVELS CLEARED!";
-        s.bannerSub = "Best updated: " + s.best + " | Score: " + s.score;
-        s.bannerDetail = "Restarting from Level 1 next";
+        s.bannerSub = "Final score: " + s.score;
+        s.bannerDetail = tallyText(cfg, outcome, "You beat all three levels");
       } else {
-        emitCue(s, "win", 1.1);
+        // Changed: use valid kit SFX cue ("coin").
+        emitCue(s, "coin");
         s.bannerTitle = "YOU WIN! LEVEL UP";
         s.bannerSub = "+" + pts + " pts | Score: " + s.score;
-        s.bannerDetail = cfg.mode === "majority" ? "Lines: You " + outcome.p1Lines + " - Kit " + outcome.p2Lines : "Next: Level " + (s.level + 1);
+        s.bannerDetail = tallyText(cfg, outcome, "Next: Level " + (s.level + 1));
       }
     } else if (who === 2) {
-      s.lives--;
+      // Changed: renamed from lives to hearts to avoid the empty 0x0 .g-life HUD slot.
+      s.hearts--;
       s.aiWins++;
-      if (s.lives <= 0) {
-        s.lives = 0;
-        s.outOfLives = true;
-        emitCue(s, "out_of_lives", 0.7);
+      if (s.hearts <= 0) {
+        s.hearts = 0;
+        s.endGame = true;
+        // Changed: use valid kit SFX cue ("lose").
+        emitCue(s, "lose");
         s.bannerTitle = "OUT OF LIVES!";
-        s.bannerSub = "All 3 lives lost | Score: " + s.score;
-        s.bannerDetail = "Returning to Level 1";
+        s.bannerSub = "Final score: " + s.score;
+        s.bannerDetail = tallyText(cfg, outcome, "Kit won the round");
       } else {
-        emitCue(s, "lose", 0.85);
+        // Changed: use valid kit SFX cue ("hit").
+        emitCue(s, "hit");
         s.bannerTitle = "KIT WINS";
-        s.bannerSub = "Lives left: " + s.lives + "/3 | Score: " + s.score;
-        s.bannerDetail = cfg.mode === "majority" ? "Lines: You " + outcome.p1Lines + " - Kit " + outcome.p2Lines : "Ready for next round";
+        s.bannerSub = "Lives left: " + s.hearts + "/3 | Score: " + s.score;
+        s.bannerDetail = tallyText(cfg, outcome, "Ready for next round");
       }
     } else {
       var drawPts = Math.round(25 * cfg.mult);
       s.score += drawPts;
-      emitCue(s, "draw", 1.0);
+      // Changed: use valid kit SFX cue ("tick").
+      emitCue(s, "tick");
       s.bannerTitle = "DRAW";
       s.bannerSub = "+" + drawPts + " pts | Score: " + s.score;
-      s.bannerDetail = cfg.mode === "majority" ? "Tied lines: " + outcome.p1Lines + " - " + outcome.p2Lines : "Replay round";
+      s.bannerDetail = tallyText(cfg, outcome, "Replay round");
     }
-    syncHudState(s);
     s.status = s.bannerTitle;
     return true;
   }
@@ -419,29 +484,23 @@ function game(ctx) {
     height: H,
     controls: ["left", "up", "down", "right", "a"],
     action: "Place",
-    help: "Tap or click a tile, or use the arrows then Place. L1: first 3 in a row. L2/L3: most runs when the board fills. 3 lives; best score updates when you clear all 3 levels.",
+    // Changed: explain the memory mechanic ("marks turn into ?") in help.
+    help: "Tic-tac-toe from memory: marks turn into ?, so remember which are yours. Tap a tile, or use arrows then Place. L1: first 3 in a row. L2/L3: most runs when the board fills. 3 lives.",
     pointer: true,
     start: function (rand, saved) {
-      var best = saved && typeof saved === "object" ? Math.floor(Number(saved.best || saved.bestScore)) : 0;
-      var safeBest = best > 0 && best < 10000000 ? best : 0;
       var s = {
         score: 0,
-        best: safeBest,
-        bestScore: safeBest,
-        livesLeft: 3,
-        hud: { lives: 3, best: safeBest, score: 0, level: 1 },
         over: false,
         won: false,
-        lives: 3,
+        hearts: 3,
         level: 1,
         wins: 0,
         aiWins: 0,
         tick: 0,
         cue: null,
         cueSeq: 0,
-        cycleComplete: false,
-        outOfLives: false,
-        save: { best: safeBest, bestScore: safeBest }
+        endGame: false,
+        cleared: false
       };
       freshRound(s);
       return s;
@@ -449,6 +508,8 @@ function game(ctx) {
     step: function (s, input, rand) {
       s.tick++;
       if (kit.fx && kit.fx.step) kit.fx.step(s);
+      if (s.over) return s;
+      if (s.phase === "play") fadeMarks(s);
       if (s.inputLock > 0) { s.inputLock--; return s; }
 
       var cfg = cfgFor(s.level);
@@ -456,82 +517,65 @@ function game(ctx) {
       var boxes = setup.boxes;
       var lines = setup.lines;
 
-      if (s.peekTicks > 0 && s.phase === "play") {
-        s.peekTicks--;
-        if (s.peekTicks === 0 && s.turn === 1) s.status = "Your turn";
-      }
-
       if (s.phase === "round_over") {
-        if (hitBox(input, SHOW_BOARD_BOX)) {
-          s.showBoard = !s.showBoard;
-          s.inputLock = 6;
-          return s;
-        }
-        var clickedNext = hitBox(input, NEXT_BOX);
-        var pressedKey = !pointerClick(input) && keyPress(input);
-        if (clickedNext || pressedKey) {
-          if (s.outOfLives || s.cycleComplete) {
-            s.lives = 3;
-            s.level = 1;
-            s.score = 0;
-            s.wins = 0;
-            s.aiWins = 0;
-            syncHudState(s);
-          } else if (s.roundWinner === 1 && s.level < 3) {
-            s.level++;
+        // Changed: use edge-triggered input.hit.a and pointer.hit so holding Space/click does not skip the banner.
+        var next = keyHit(input, "a");
+        if (!next && pointerHit(input)) next = inBox(input.pointer.x, input.pointer.y, NEXT_BOX);
+        if (next) {
+          if (s.endGame) {
+            // Changed: finalize s.won and s.over so the card's end screen and Best update trigger.
+            s.won = s.cleared;
+            s.over = true;
+            return s;
           }
+          if (s.roundWinner === 1 && s.level < 3) s.level++;
           freshRound(s);
         }
         return s;
       }
 
-      if (finishRoundIfOver(s, cfg, lines)) return s;
-
       if (s.turn === 2) {
         s.wait--;
         if (s.wait > 0) return s;
-        var move = chooseAiMove(s.board, cfg, lines, rand);
+        var move = chooseAiMove(s.board, cfg, setup, rand);
         if (move >= 0 && !s.board[move]) {
-          s.board = s.board.slice();
-          s.board[move] = 2;
+          placeMark(s, move, 2, cfg);
+          playKitCue(s, "tick");
         }
         if (!finishRoundIfOver(s, cfg, lines)) {
           s.turn = 1;
-          s.status = s.peekTicks > 0 ? "Your turn (Peek!)" : "Your turn";
+          s.status = "Your turn";
         }
         return s;
       }
 
+      // Changed: use edge-triggered keyHit (input.hit.*) to prevent arrow-key overshoot.
       var total = cfg.cols * cfg.rows;
-      if (input) {
-        if (input.left && s.pick % cfg.cols > 0) s.pick--;
-        if (input.right && s.pick % cfg.cols < cfg.cols - 1) s.pick++;
-        if (input.up && s.pick >= cfg.cols) s.pick -= cfg.cols;
-        if (input.down && s.pick + cfg.cols < total) s.pick += cfg.cols;
-      }
+      if (keyHit(input, "left") && s.pick % cfg.cols > 0) s.pick--;
+      if (keyHit(input, "right") && s.pick % cfg.cols < cfg.cols - 1) s.pick++;
+      if (keyHit(input, "up") && s.pick >= cfg.cols) s.pick -= cfg.cols;
+      if (keyHit(input, "down") && s.pick + cfg.cols < total) s.pick += cfg.cols;
 
       var at = -1;
-      if (pointerClick(input)) {
+      if (pointerHit(input)) {
         var px = input.pointer.x, py = input.pointer.y;
         for (var bi = 0; bi < boxes.length; bi++) {
-          var box = boxes[bi];
-          if (px >= box.x && px <= box.x + box.w && py >= box.y && py <= box.y + box.h) {
+          if (inBox(px, py, boxes[bi])) {
             at = bi;
             s.pick = bi;
             break;
           }
         }
-      } else if (keyPress(input)) {
+      } else if (keyHit(input, "a")) {
         at = s.pick;
       }
 
       if (at >= 0 && at < total && !s.board[at]) {
-        s.board = s.board.slice();
-        s.board[at] = 1;
-        playKitCue(s, "blip", 1.15);
+        placeMark(s, at, 1, cfg);
+        playKitCue(s, "blip");
         if (!finishRoundIfOver(s, cfg, lines)) {
           s.turn = 2;
-          s.wait = 14 - s.level * 2;
+          s.wait = 30 - s.level * 4;
           s.status = cfg.aiName + " AI thinking...";
         }
       }
@@ -540,9 +584,15 @@ function game(ctx) {
     draw: function (s) {
       var cfg = cfgFor(s.level);
       var boxes = setupFor(s.level).boxes;
+      var isOver = s.phase === "round_over";
       var out = [S.rect(0, 0, W, H, PAL.bg)];
 
-      if (s.phase === "round_over" && s.roundWinner === 1) {
+      // Changed: draw remaining lives inside the canvas as 3 dots using s.hearts.
+      for (var li = 0; li < 3; li++) {
+        out.push(S.circle(W / 2 - 18 + li * 18, 8, 4.5, li < s.hearts ? PAL.p1 : PAL.panelAlt));
+      }
+
+      if (isOver && s.roundWinner === 1) {
         for (var c = 0; c < CONFETTI.length; c++) {
           var p = CONFETTI[c];
           var fy = (p.y + s.tick * p.dy) % (H - 36);
@@ -570,38 +620,28 @@ function game(ctx) {
         out.push(S.circle(pt.x, pt.y, lit ? 3.5 : 2.3, col));
       }
 
-      out.push(
-        S.rect(14, 12, 102, 46, PAL.panel),
-        S.text(65, 28, "Lives: " + s.lives + "/3", PAL.p1, 10),
-        S.text(65, 45, "Best: " + s.best, PAL.accent, 10),
-
-        S.rect(124, 12, 112, 46, PAL.panelAlt),
-        S.text(180, 28, "Level " + s.level + "/3", PAL.text, 11),
-        S.text(180, 45, cfg.aiName + " | " + cfg.label, PAL.muted, 9),
-
-        S.rect(244, 12, 102, 46, PAL.panel),
-        S.text(295, 28, "Score: " + s.score, PAL.text, 10),
-        S.text(295, 45, "Wins: " + s.wins, PAL.muted, 10),
-
-        S.text(W / 2, 71, s.status, PAL.text, 10)
-      );
-
-      var revealNow = (s.phase === "round_over") || (s.peekTicks > 0);
       for (var i = 0; i < boxes.length; i++) {
         var b = boxes[i];
+        // Changed: reveal the full board and outline scoring lines on round_over.
+        var hl = isOver ? (s.hl[i] || 0) : 0;
         var isPick = (s.phase === "play" && s.turn === 1 && s.pick === i);
-        out.push(S.rect(b.x, b.y, b.w, b.h, isPick ? PAL.tileHi : PAL.tile));
+        var tileCol = hl === 1 ? PAL.tint1 : (hl === 2 ? PAL.tint2 : (hl === 3 ? PAL.tintBoth : (isPick ? PAL.tileHi : PAL.tile)));
+        if (hl) {
+          out.push(S.rect(b.x - 2, b.y - 2, b.w + 4, b.h + 4, hl === 1 ? PAL.p1 : (hl === 2 ? PAL.p2 : PAL.accent)));
+        }
+        out.push(S.rect(b.x, b.y, b.w, b.h, tileCol));
         if (isPick) out.push(S.rect(b.x, b.y, b.w, 2, PAL.accent));
 
         var v = s.board[i];
         if (!v) continue;
         var mx = b.x + b.w / 2, my = b.y + b.h / 2;
         var r = Math.max(4, Math.min(b.w, b.h) * 0.28);
+        var visible = isOver || s.shown[i] > 0;
 
-        if (!revealNow) {
+        if (!visible) {
           out.push(S.text(mx, my + 4, "?", PAL.accent, r > 10 ? 14 : 10));
         } else if (v === 1) {
-          out.push(S.circle(mx, my, r, PAL.p1), S.circle(mx, my, r * 0.48, PAL.tile));
+          out.push(S.circle(mx, my, r, PAL.p1), S.circle(mx, my, r * 0.48, tileCol));
         } else {
           out.push(
             S.line(mx - r * 0.75, my - r * 0.75, mx + r * 0.75, my + r * 0.75, PAL.p2, 3),
@@ -610,32 +650,22 @@ function game(ctx) {
         }
       }
 
-      if (s.phase === "round_over") {
-        if (!s.showBoard) {
-          var cardColor = s.roundWinner === 1 ? PAL.p1 : (s.outOfLives ? "#6b234a" : PAL.panelAlt);
-          out.push(
-            S.rect(58, 134, 244, 122, PAL.border),
-            S.rect(62, 138, 236, 114, PAL.panel),
-            S.rect(62, 138, 236, 40, cardColor),
-            S.text(W / 2, 163, s.bannerTitle, PAL.text, 13),
-            S.text(W / 2, 202, s.bannerSub, PAL.accent, 11),
-            S.text(W / 2, 228, s.bannerDetail, PAL.muted, 10)
-          );
-          out.push(S.text(W / 2, 330, "Tap Show Board to see the board", PAL.muted, 9));
-        } else {
-          out.push(S.text(W / 2, 330, s.bannerTitle + " - Board Revealed", PAL.accent, 10));
-        }
-
-        var showLabel = s.showBoard ? "Show Banner" : "Show Board";
-        var nextLabel = s.outOfLives ? "Restart L1" : (s.cycleComplete ? "Play Again" : (s.roundWinner === 1 && s.level < 3 ? "Level Up" : "Next Round"));
+      // Changed: keep result banner and Next/Finish button below the board so the revealed board stays unobstructed.
+      if (isOver) {
+        var nextLabel = s.endGame ? "Finish" : (s.roundWinner === 1 && s.level < 3 ? "Level Up" : "Next Round");
         out.push(
-          S.rect(SHOW_BOARD_BOX.x, SHOW_BOARD_BOX.y, SHOW_BOARD_BOX.w, SHOW_BOARD_BOX.h, PAL.panelAlt),
-          S.text(SHOW_BOARD_BOX.x + SHOW_BOARD_BOX.w / 2, SHOW_BOARD_BOX.y + 24, showLabel, PAL.text, 10),
+          S.text(W / 2, 304, s.bannerTitle, PAL.text, 13),
+          S.text(W / 2, 320, s.bannerSub, PAL.accent, 10),
+          S.text(W / 2, 334, s.bannerDetail, PAL.muted, 10),
           S.rect(NEXT_BOX.x, NEXT_BOX.y, NEXT_BOX.w, NEXT_BOX.h, PAL.p1),
-          S.text(NEXT_BOX.x + NEXT_BOX.w / 2, NEXT_BOX.y + 24, nextLabel, PAL.text, 10)
+          S.text(NEXT_BOX.x + NEXT_BOX.w / 2, NEXT_BOX.y + 24, nextLabel, PAL.bg, 11)
         );
       } else {
-        out.push(S.text(W / 2, 358, "Tap a tile, or arrows + Place", PAL.muted, 10));
+        out.push(
+          S.text(W / 2, 304, "Level " + s.level + "/3 - " + cfg.aiName + " AI (" + cfg.label + ")", PAL.text, 11),
+          S.text(W / 2, 320, "Marks turn into ? - remember yours!", PAL.accent, 10),
+          S.text(W / 2, 334, "Tap a tile, or arrows + Place", PAL.muted, 10)
+        );
       }
 
       if (kit.fx && kit.fx.draw) return kit.fx.draw(s, out);
