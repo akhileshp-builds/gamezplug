@@ -85,6 +85,28 @@ test("the repository's games all pass and make a bundle", () => {
   assert.ok(b.featured.length >= 1);
 });
 
+test("the MCP server answers discover, and reads a card under an address from before the card changed", async () => {
+  const b = bundle(root);
+  for (const scope of [{ kind: "directory" }, { kind: "game", gameId: "cargo-drop" }]) {
+    const s = createServer(b, scope);
+    const d = (await s.handle({ jsonrpc: "2.0", id: 1, method: "server/discover", params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } } })).body.result;
+    assert.equal(d.resultType, "complete");
+    assert.ok(d.supportedVersions.includes("2025-06-18") && d.capabilities.tools && d.ttlMs > 0 && d.cacheScope === "public");
+    assert.ok(d._meta["io.modelcontextprotocol/serverInfo"].name);
+    const stem = scope.gameId ?? "directory";
+    for (const old of [`ui://games/${stem}-old123.html`, `ui://games/${stem}-old123.app.html`]) {
+      const c = (await s.handle({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri: old } })).body.result.contents[0];
+      assert.equal(c.uri, old);
+      assert.match(c.text, /^<!doctype html>/);
+      assert.equal(c.mimeType.includes("mcp-app"), old.endsWith(".app.html"));
+    }
+    // Another plug-in's card, or anything that is not a card's address, is still not found.
+    for (const no of ["ui://games/other-game-old123.html", `ui://games/${stem}-old123.txt`, `ui://games/${stem}-../x.html`, "file:///etc/passwd"]) {
+      assert.equal((await s.handle({ jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: no } })).body.error.code, -32002, no);
+    }
+  }
+});
+
 test("the MCP server answers initialize, lists, reads and calls", async () => {
   const b = bundle(root);
   const s = createServer(b, { kind: "directory" });

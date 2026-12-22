@@ -189,6 +189,18 @@ export function createServer(bundle, opts = {}) {
           instructions,
         });
       }
+      // Newer clients (protocol 2026-07-28) ask this before anything else. The answer names the versions this server
+      // speaks, so the client goes on with initialize in one of them, instead of failing first on an unknown method.
+      case "server/discover":
+        return ok(id, {
+          resultType: "complete",
+          supportedVersions: SUPPORTED,
+          capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+          instructions,
+          ttlMs: 3_600_000,
+          cacheScope: "public",
+          _meta: { "io.modelcontextprotocol/serverInfo": { name: one ? `games-${one.id}` : "games-directory", version: one ? one.version : String(bundle.version ?? "1") } },
+        });
       case "ping":
         return ok(id, {});
       case "tools/list":
@@ -203,6 +215,16 @@ export function createServer(bundle, opts = {}) {
       case "resources/templates/list":
         return ok(id, { resourceTemplates: [] });
       case "resources/read": {
+        // The card's address carries a hash of its contents, and a chat keeps the address it was given when the
+        // plug-in was added. After the card changes, such a chat still asks for the old address: it gets today's card
+        // under the address it asked for, never "not found", which left the card empty until the plug-in was refreshed.
+        const asked = String(params.uri ?? "");
+        const stale = asked.startsWith(`ui://games/${one ? one.id : "directory"}-`) && /^[a-z0-9]{1,16}(\.app)?\.html$/.test(asked.slice(`ui://games/${one ? one.id : "directory"}-`.length));
+        if (stale && asked !== uri.app && asked !== uri.sky) {
+          const app = asked.endsWith(".app.html");
+          const read = one_({ ...m, params: { ...params, uri: app ? uri.app : uri.sky } }, ctx);
+          return read.result ? ok(id, { contents: read.result.contents.map((c) => ({ ...c, uri: asked })) }) : read;
+        }
         if (params.uri === uri.app) return ok(id, { contents: [{ uri: uri.app, mimeType: MCP_APP, text: html, _meta: { ui: { prefersBorder: true, csp } } }] });
         if (params.uri === uri.sky)
           return ok(id, {
