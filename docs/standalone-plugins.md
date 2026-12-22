@@ -7,7 +7,7 @@ There are three ways to get a game into ChatGPT or Claude as a plug-in of its ow
 Once merged, a game answers as its own MCP plug-in at `https://<mcp host>/plugin/<id>`, next to the directory plug-in
 at `https://<mcp host>/mcp`. Its tools are `play_game` and `how_to_play`. Nothing to do.
 
-- **ChatGPT:** Settings, Apps, then create an app with that address (developer mode).
+- **ChatGPT:** at chatgpt.com/plugins, the plus button, then Add custom MCP server, with that address and no authentication.
 - **Claude:** Settings, Connectors, Add custom connector, with that address.
 
 Before it is merged, the same plug-in runs on the test host: the pull request's *Preview games* comment gives the
